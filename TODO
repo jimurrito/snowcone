@@ -1,0 +1,5 @@
+[ ] installer image
+    - chooses correct build based on detected hw
+    - media versions [plex, jellyfin, both]
+    - installer will handle mounting/formatting the data disk if applicable
+    - machine will have a local copy of the repo.
