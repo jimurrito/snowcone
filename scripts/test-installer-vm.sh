@@ -136,4 +136,5 @@ data_devs=""
 for ((i = 0; i < VM_DATA_DISKS; i++)); do data_devs+="/dev/vd${letters[$i]} "; done
 say "System disk: /dev/vda ($VM_SYS_SIZE)   Data disks: ${data_devs% } ($VM_DATA_SIZE each)"
 ((USE_ISO)) && say "Tip: 'snowcone-install --dry-run' on another tty (Alt+F2 in the VM) walks through without writing"
+((USE_ISO)) && say "SSH: ssh -p $VM_SSH_PORT root@localhost   (password: snowcone)"
 exec qemu-system-x86_64 "${args[@]}" "${EXTRA[@]}"

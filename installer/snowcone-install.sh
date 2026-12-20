@@ -205,6 +205,9 @@ welcome() {
       "Esc on any menu offers to quit.")")
   gum join --horizontal --align center "$(logo)" "    " "$text"
   echo
+  local hint
+  hint=$(ssh_hint)
+  [[ -n $hint ]] && gum style --foreground "$C_DIM" "$hint" && echo
   ((DRY_RUN)) && warn "DRY RUN: disks will not be touched." && echo
   gum confirm --affirmative "Start" --negative "Quit" "Ready?" || exit 1
 }
@@ -234,6 +237,27 @@ step_network() {
       Quit) exit 1 ;;
     esac
   done
+}
+
+# ── SSH hint (live CD) ──────────────────────────────────────────────────────
+
+host_ips() {
+  ip -o addr show scope global 2>/dev/null | awk '{ split($4, a, "/"); print a[1] }'
+}
+
+# "ssh root@<ip>" lines for the welcome screen. The live CD module sets root's password and
+# passes it in as SNOWCONE_LIVE_ROOT_PASSWORD; empty outside the live CD, so nothing is shown.
+ssh_hint() {
+  local ip pw=${SNOWCONE_LIVE_ROOT_PASSWORD:-}
+  local -a addrs=()
+  [[ -n $pw && -z ${SSH_CONNECTION:-} ]] || return 0
+  while read -r ip; do
+    [[ -z $ip ]] && continue
+    [[ $ip == *:* ]] && ip="[$ip]" # IPv6
+    addrs+=("ssh root@$ip")
+  done < <(host_ips)
+  ((${#addrs[@]})) || addrs=("ssh root@<this machine's IP>  (no network yet)")
+  printf '%s\n' "Prefer another computer? Over SSH:" "${addrs[@]/#/  }" "  password: $pw  then run: snowcone-install"
 }
 
 # ── 2. repo#host ────────────────────────────────────────────────────────────
@@ -1700,10 +1724,19 @@ main() {
   # Menus run inside $(...); quitting from one signals the main shell
   trap 'echo; exit 1' USR1
 
+  welcome
+
+  # One installer at a time: the console and an SSH session would otherwise fight over the
+  # same disks. Taken after "Start", so an idle welcome screen doesn't block the other one.
+  exec 9>/run/snowcone-install.lock
+  if ! flock -n 9; then
+    err "snowcone-install is already running (on the console or over SSH). Finish or quit that one first."
+    exit 1
+  fi
+
   : >"$SC_LOG"
   log "snowcone-install started (dry-run=$DRY_RUN)"
 
-  welcome
   preflight
   step_network
 

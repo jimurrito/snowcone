@@ -19,6 +19,10 @@
   networkmanager,
   ntfs3g,
   exfatprogs,
+  iproute2,
+  lib,
+  # Live CD root password, shown on the welcome screen as an SSH hint (null: no hint)
+  liveRootPassword ? null,
 }:
 writeShellApplication {
   name = "snowcone-install";
@@ -40,6 +44,10 @@ writeShellApplication {
     networkmanager # nmtui
     ntfs3g # ntfsfix -n: spot NTFS volumes Windows left dirty
     exfatprogs
+    iproute2 # ip: addresses for the SSH hint
   ];
+  runtimeEnv = lib.optionalAttrs (liveRootPassword != null) {
+    SNOWCONE_LIVE_ROOT_PASSWORD = liveRootPassword;
+  };
   text = builtins.readFile ./snowcone-install.sh;
 }
