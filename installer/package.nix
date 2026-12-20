@@ -17,6 +17,8 @@
   coreutils,
   gawk,
   networkmanager,
+  ntfs3g,
+  exfatprogs,
 }:
 writeShellApplication {
   name = "snowcone-install";
@@ -36,6 +38,8 @@ writeShellApplication {
     coreutils
     gawk
     networkmanager # nmtui
+    ntfs3g # ntfsfix -n: spot NTFS volumes Windows left dirty
+    exfatprogs
   ];
   text = builtins.readFile ./snowcone-install.sh;
 }

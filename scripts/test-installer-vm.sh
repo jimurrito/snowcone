@@ -12,10 +12,12 @@
 #
 # Disks (virtio, with serials so /dev/disk/by-id/ exists, like real hardware):
 #   /dev/vda  system disk  (serial sc-system)
-#   /dev/vdb  data disk    (serial sc-data)
+#   /dev/vdb  data disk 1  (serial sc-data1)
+#   /dev/vdc  data disk 2  (serial sc-data2) ... one per VM_DATA_DISKS
 #
 # Environment overrides:
 #   VM_DIR=<repo>/.vm   VM_MEM=4G   VM_CPUS=4   VM_SYS_SIZE=32G   VM_DATA_SIZE=32G
+#   VM_DATA_DISKS=1     number of data disks (1-8); e.g. 2 for a mirror, 3+ for raidz1, 4+ for raidz2
 #   VM_DISPLAY=         qemu -display backend (e.g. gtk, sdl, none); default: qemu's choice
 #   VM_SSH_PORT=2222    host port forwarded to the guest's ssh (port 22)
 #
@@ -29,11 +31,12 @@ VM_MEM=${VM_MEM:-4G}
 VM_CPUS=${VM_CPUS:-4}
 VM_SYS_SIZE=${VM_SYS_SIZE:-32G}
 VM_DATA_SIZE=${VM_DATA_SIZE:-32G}
+VM_DATA_DISKS=${VM_DATA_DISKS:-1}
 VM_SSH_PORT=${VM_SSH_PORT:-2222}
 
 WIPE=0 BUILD=1 USE_ISO=1
 EXTRA=()
-usage() { sed -n '4,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 while (($#)); do
   case $1 in
     --wipe) WIPE=1 ;;
@@ -51,7 +54,9 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 mkdir -p "$VM_DIR"
 SYS_IMG=$VM_DIR/system.qcow2
-DATA_IMG=$VM_DIR/data.qcow2
+[[ $VM_DATA_DISKS =~ ^[1-8]$ ]] || die "VM_DATA_DISKS must be 1-8 (got '$VM_DATA_DISKS')"
+DATA_IMGS=()
+for ((i = 1; i <= VM_DATA_DISKS; i++)); do DATA_IMGS+=("$VM_DIR/data$i.qcow2"); done
 VARS=$VM_DIR/efi-vars.fd # per-VM UEFI variables, so boot entries survive reboots
 ISO_LINK=$VM_DIR/iso
 
@@ -77,10 +82,12 @@ fi
 # ── disks + firmware ────────────────────────────────────────────────────────
 if ((WIPE)); then
   say "Wiping VM disks and UEFI variables"
-  rm -f "$SYS_IMG" "$DATA_IMG" "$VARS"
+  rm -f "$SYS_IMG" "$VM_DIR"/data*.qcow2 "$VARS"
 fi
 [[ -e $SYS_IMG ]] || { say "Creating system disk ($VM_SYS_SIZE)"; qemu-img create -q -f qcow2 "$SYS_IMG" "$VM_SYS_SIZE"; }
-[[ -e $DATA_IMG ]] || { say "Creating data disk ($VM_DATA_SIZE)"; qemu-img create -q -f qcow2 "$DATA_IMG" "$VM_DATA_SIZE"; }
+for img in "${DATA_IMGS[@]}"; do
+  [[ -e $img ]] || { say "Creating $(basename "$img") ($VM_DATA_SIZE)"; qemu-img create -q -f qcow2 "$img" "$VM_DATA_SIZE"; }
+done
 if ((!USE_ISO)) && [[ ! -s $VARS ]]; then
   die "no installed system to boot yet - run with the ISO first"
 fi
@@ -110,16 +117,23 @@ args=(
   -drive "if=pflash,format=raw,readonly=on,file=$FW_CODE"
   -drive "if=pflash,format=raw,file=$VARS"
   -drive "file=$SYS_IMG,if=none,id=sys,format=qcow2" -device "virtio-blk-pci,drive=sys,serial=sc-system"
-  -drive "file=$DATA_IMG,if=none,id=data,format=qcow2" -device "virtio-blk-pci,drive=data,serial=sc-data"
   -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22"
   -vga std
   -name snowcone-installer-test
 )
+# Data disks: /dev/vdb, /dev/vdc, ... with serials sc-data1, sc-data2, ...
+letters=(b c d e f g h i)
+for i in "${!DATA_IMGS[@]}"; do
+  n=$((i + 1))
+  args+=(-drive "file=${DATA_IMGS[$i]},if=none,id=data$n,format=qcow2" -device "virtio-blk-pci,drive=data$n,serial=sc-data$n")
+done
 # The CD boots first; once installed, systemd-boot puts itself first in the UEFI boot order
 [[ -n $ISO ]] && args+=(-drive "file=$ISO,media=cdrom,readonly=on" -boot order=dc)
 [[ -n ${VM_DISPLAY:-} ]] && args+=(-display "$VM_DISPLAY")
 
 say "Starting VM (${VM_MEM} RAM, ${VM_CPUS} CPUs, ssh on localhost:$VM_SSH_PORT)"
-say "System disk: /dev/vda ($VM_SYS_SIZE)   Data disk: /dev/vdb ($VM_DATA_SIZE)"
+data_devs=""
+for ((i = 0; i < VM_DATA_DISKS; i++)); do data_devs+="/dev/vd${letters[$i]} "; done
+say "System disk: /dev/vda ($VM_SYS_SIZE)   Data disks: ${data_devs% } ($VM_DATA_SIZE each)"
 ((USE_ISO)) && say "Tip: 'snowcone-install --dry-run' on another tty (Alt+F2 in the VM) walks through without writing"
 exec qemu-system-x86_64 "${args[@]}" "${EXTRA[@]}"

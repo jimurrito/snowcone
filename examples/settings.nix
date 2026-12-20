@@ -12,8 +12,8 @@
     storage = {
       media = {
         path = "/nas";
-        device = null;
-        # device = { fsType = "btrfs"; source = "/dev/disk/by-label/media"; }; # [btrfs|xfs|ext4|zfs|ntfs|exfat]
+        #device = null;
+        device = { fsType = "btrfs"; source = "/dev/disk/by-label/media"; }; # [btrfs|xfs|ext4|zfs|ntfs|exfat]
         # device = { fsType = "zfs"; source = "tank/media"; };                 # zfs: pool or dataset
       };
       downloads = {

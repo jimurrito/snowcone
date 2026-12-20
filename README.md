@@ -68,7 +68,7 @@ Build the live CD and boot it on the target machine (UEFI):
 nix build .#nixosConfigurations.livecd.config.system.build.isoImage
 ```
 
-The installer starts automatically on tty1 (`snowcone-install` restarts it). It asks for your `repo#host`, shows that host's settings, lets you pick the system disk (it creates the labels the config expects: `nixos`, `boot`, `swap`), then sets up data disks: single-disk btrfs or xfs (as many as you like), btrfs raid1, ZFS mirror, ZFS raidz1/raidz2, or keep a disk as-is. Storage the config doesn't declare yet gets a ready-to-paste `hardware.nix` snippet, saved to `/etc/snowcone/storage.nix`. It then runs `nixos-install` after you type `ERASE` on the summary screen. Use `snowcone-install --dry-run` to walk through it without touching disks.
+The installer starts automatically on tty1 (`snowcone-install` restarts it). It asks for your `repo#host`, shows that host's settings, lets you pick the system disk (it creates the labels the config expects: `nixos`, `boot`, `swap`), then sets up data disks: single-disk btrfs or xfs, btrfs raid1, ZFS mirror, ZFS raidz1/raidz2, or keep an existing disk as-is (including NTFS and exFAT, with a check for NTFS volumes Windows left dirty). Each new disk gets a role: the *media library* and *download cache* become `settings.nix` lines (`system.storage.media` / `.downloads`, plus `hostId` for ZFS), and *other* disks (backups, extra space; as many as you like) become a `hardware.nix` snippet. Both are shown at the end and saved to `/etc/snowcone/` on the new system. It then runs `nixos-install` after you type `ERASE` on the summary screen. Use `snowcone-install --dry-run` to walk through it without touching disks.
 
 Upgrading means bumping the lockfile and rebuilding:
 
@@ -266,7 +266,7 @@ nix eval .#nixosConfigurations.snowcone.config.system.build.toplevel.drvPath \
 > [!NOTE]
 > Flakes only see files tracked by git, so `git add` new files before evaluating. If `nh` or `nixos-rebuild` reports *"does not provide attribute …"*, run the `nix eval` command above to see the real error.
 
-**Testing the installer:** `scripts/test-installer-vm.sh` builds a fresh live CD ISO and boots it in a UEFI QEMU VM with two blank virtio disks: `/dev/vda` (system) and `/dev/vdb` (data). It only needs Nix, because its `nix-shell` shebang pulls in QEMU.
+**Testing the installer:** `scripts/test-installer-vm.sh` builds a fresh live CD ISO and boots it in a UEFI QEMU VM with blank virtio disks: `/dev/vda` (system) plus `/dev/vdb`, `/dev/vdc`, … (data; one by default). It only needs Nix, because its `nix-shell` shebang pulls in QEMU.
 
 ```sh
 scripts/test-installer-vm.sh             # fresh ISO, keep the VM disks from last time
@@ -275,7 +275,7 @@ scripts/test-installer-vm.sh --no-build  # reuse the last ISO
 scripts/test-installer-vm.sh --no-iso    # boot what you installed
 ```
 
-VM files live in `.vm/` (gitignored). Size and display can be changed with `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `VM_DISPLAY`. Guest SSH is forwarded to `localhost:2222`. Anything after `--` goes straight to QEMU.
+VM files live in `.vm/` (gitignored). Set `VM_DATA_DISKS` (1-8) for more data disks: 2 for a mirror, 3 for raidz1, 4 for raidz2, e.g. `VM_DATA_DISKS=4 VM_DATA_SIZE=8G scripts/test-installer-vm.sh --wipe`. Memory, CPUs, disk sizes and display can be changed with `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `VM_DISPLAY`. Guest SSH is forwarded to `localhost:2222`. Anything after `--` goes straight to QEMU.
 
 **Writing a component:** components are plain NixOS modules. Read machine settings from the `settings` argument (already validated and defaulted). Don't use wrapper functions:
 
@@ -293,6 +293,6 @@ VM files live in `.vm/` (gitignored). Size and display can be changed with `VM_M
 - [ ] Installer ISO that detects hardware, asks a few questions, formats the data disk and writes the machine config
 - [x] Storage settings schema (`system.storage`, `system.hostId`)
 - [x] Storage component: mount `system.storage` devices, import ZFS pools, make media apps wait for their disks
-- [ ] Installer: write a `settings.nix` storage snippet instead of a `hardware.nix` one
+- [x] Installer: write `settings.nix` storage lines for media / downloads disks
 - [ ] Finish the nginx, SMB, NFS, Docker and sandbox VM components
 - [ ] Hardware support for aarch64 boards
