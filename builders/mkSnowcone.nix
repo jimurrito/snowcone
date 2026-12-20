@@ -11,7 +11,6 @@
 let
   inherit (inputs)
     nixpkgs
-    home-manager
     agenix
     nixos-hardware
     ;
@@ -72,7 +71,6 @@ lib.nixosSystem {
   };
   modules = lib.concatLists [
     [
-      home-manager.nixosModules.home-manager
       agenix.nixosModules.default
       ../components/common.nix
       ../components/storage.nix
