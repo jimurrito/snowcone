@@ -370,6 +370,8 @@ in {
   timeZone = cfg.time.timeZone;
   stateVersion = cfg.system.stateVersion;
   inherit loader;
+  # drivers available before the root fs is mounted
+  initrdModules = cfg.boot.initrd.availableKernelModules ++ cfg.boot.initrd.kernelModules;
   users = builtins.filter (n: cfg.users.users.${n}.isNormalUser) (builtins.attrNames cfg.users.users);
   autoUpgrade = {
     inherit (cfg.system.autoUpgrade) enable allowReboot;
@@ -1305,6 +1307,26 @@ labels_to_create() {
   return 0
 }
 
+# The installed system must reach its root disk from the initrd. The live CD carries every
+# driver, so a config missing e.g. virtio_blk installs fine and then hangs on first boot.
+initrd_driver_warning() {
+  local need=""
+  case ${SYS_DISK#/dev/} in
+    vd*) need=virtio_blk ;;
+    nvme*) need=nvme ;;
+    sd*)
+      case $(lsblk -dno TRAN "$SYS_DISK" 2>/dev/null) in
+        sata) need=ahci ;;
+        usb) need=usb_storage ;;
+      esac
+      ;;
+  esac
+  [[ -n $need ]] || return 0
+  jq -e --arg m "$need" '.initrdModules | index($m) != null' <<<"$INFO" >/dev/null && return 0
+  warn "The system disk ($SYS_DISK) needs the '$need' driver to boot, but $HOST's config doesn't include it in boot.initrd.availableKernelModules. The installed system will likely stop in emergency mode waiting for its root disk. Add \"$need\" to the host's hardware config (or update snowcone) before installing."
+}
+
+
 # Labels/pools we create that also exist on disks we are NOT wiping -> ambiguous on boot
 duplicate_label_warnings() {
   local lbl dev wipes i
@@ -1376,6 +1398,7 @@ step_summary() { # returns 0 = go, 1 = change data disks, 2 = start over, 3 = ch
   banner 6 "Summary"
   panel "$C_WARN" "$(render_summary)"
   duplicate_label_warnings
+  initrd_driver_warning
   snippet=$(storage_snippet)
   if [[ -n $snippet ]]; then
     echo

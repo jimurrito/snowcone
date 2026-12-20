@@ -32,6 +32,11 @@ in
         "usb_storage"
         "sd_mod"
         "sr_mod"
+        # Virtual disks (QEMU/libvirt, Proxmox, Unraid VMs, the snowcone test VM).
+        # Only loaded when such a controller exists, so harmless on bare metal.
+        "virtio_pci"
+        "virtio_blk"
+        "virtio_scsi"
       ];
     };
   };
