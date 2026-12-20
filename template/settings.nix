@@ -5,8 +5,24 @@
     userPwd = "snowcone"; # Initial password for user
     gpu = "none"; # [nvidia|amd|intel|none]; defaults to none
     timeZone = "America/Los_Angeles"; # Ex: [America/Chicago]
-    mediaDir = "/data"; # Media directory
-    downloadDir = "/data"; # Download directory; defaults to `mediaDir` value
+    # hostId = "8425e349"; # 8 hex chars, unique per machine; required for zfs (the installer generates one)
+    #
+    # Where media and downloads live. Leave `device` null for a plain folder on
+    # whichever disk already holds the path (root disk, or the media disk).
+    storage = {
+      media = {
+        path = "/nas";
+        device = null;
+        # device = { fsType = "btrfs"; source = "/dev/disk/by-label/media"; }; # [btrfs|xfs|ext4|zfs|ntfs|exfat]
+        # device = { fsType = "zfs"; source = "tank/media"; };                 # zfs: pool or dataset
+      };
+      downloads = {
+        path = "/nas/downloads"; # under the media path = shares the media disk
+        device = null;
+        # path = "/cache";
+        # device = { fsType = "xfs"; source = "/dev/disk/by-label/cache"; };  # xfs suits a torrent cache
+      };
+    };
   };
   #
   apps = {

@@ -68,7 +68,7 @@ Build the live CD and boot it on the target machine (UEFI):
 nix build .#nixosConfigurations.livecd.config.system.build.isoImage
 ```
 
-The installer starts automatically on tty1 (`snowcone-install` restarts it). It asks for your `repo#host`, shows that host's settings, lets you pick a disk for each filesystem the config declares (by label: `nixos`, `boot`, `swap`, plus any data disks), and runs `nixos-install` after you type `ERASE` on the summary screen. Use `snowcone-install --dry-run` to walk through it without touching disks.
+The installer starts automatically on tty1 (`snowcone-install` restarts it). It asks for your `repo#host`, shows that host's settings, lets you pick the system disk (it creates the labels the config expects: `nixos`, `boot`, `swap`), then sets up data disks: single-disk btrfs or xfs (as many as you like), btrfs raid1, ZFS mirror, ZFS raidz1/raidz2, or keep a disk as-is. Storage the config doesn't declare yet gets a ready-to-paste `hardware.nix` snippet, saved to `/etc/snowcone/storage.nix`. It then runs `nixos-install` after you type `ERASE` on the summary screen. Use `snowcone-install --dry-run` to walk through it without touching disks.
 
 Upgrading means bumping the lockfile and rebuilding:
 
@@ -96,11 +96,59 @@ Everything in `settings.nix` is checked against [`builders/options.nix`](builder
 | `autoUpgrade.enable` | bool | `false` | Rebuild automatically every day |
 | `autoUpgrade.repo` | string | `"github:/jimurrito/snowcone#custom_x86_64"` | Flake to upgrade from, e.g. `"/etc/nixos#snowcone"` |
 | `autoUpgrade.autoReboot` | bool | `false` | Reboot into upgrades between 01:00 and 05:00 |
-| `mediaDir` | string | `"/nas"` | Where media is stored *(not used yet)* |
-| `downloadDir` | string | `"/nas"` | Where downloads go *(not used yet)* |
+| `hostId` | 8 hex chars \| `null` | `null` | `networking.hostId`. Required when any storage uses ZFS; the installer generates one, or run [`scripts/gen-hostid.sh`](scripts/gen-hostid.sh) |
+| `storage.media.path` | absolute path | `"/nas"` | Where the media library lives |
+| `storage.media.device` | device \| `null` | `null` | Dedicated disk for media (see below) |
+| `storage.downloads.path` | absolute path | `"/nas/downloads"` | Where in-progress downloads live |
+| `storage.downloads.device` | device \| `null` | `null` | Dedicated disk for downloads (see below) |
 
 > [!WARNING]
 > `userPwd` is stored in plain text in the Nix store, where any user on the machine can read it. Treat it as an initial password and change it after the first boot (`users.mutableUsers` is enabled).
+
+### `system.storage`
+
+Each storage path is either a plain folder or its own disk. With `device = null`, the path is just a folder on whichever filesystem already holds it: the root disk, or the media disk if the path sits under `storage.media.path`. So the defaults (`/nas` and `/nas/downloads`, no devices) put everything on the system disk, and adding a media device moves downloads onto it too.
+
+A device is `{ fsType; source; }`. `source` is a stable device path such as `"/dev/disk/by-label/media"` or `"/dev/disk/by-uuid/…"`, except for ZFS. Any filesystem works for either path:
+
+| `fsType` | Good for | Notes |
+|---|---|---|
+| `btrfs` | media | Checksums and snapshots. A multi-disk btrfs raid1 is mounted by its label too. |
+| `xfs` | downloads | No copy-on-write, so it suits a busy torrent cache. |
+| `zfs` | media | `source` is a pool or dataset, e.g. `"tank"` or `"tank/media"`. Mounted by the config, so the dataset should use `mountpoint=legacy`. Needs `system.hostId`. |
+| `ext4` | either | Fine for a disk brought over from another Linux machine. |
+| `ntfs` | bringing data over | A disk from a Windows PC, mounted with the in-kernel `ntfs3` driver. |
+| `exfat` | bringing data over | USB drives and cameras. |
+
+The installer only *creates* btrfs, xfs and ZFS. ext4, NTFS and exFAT are for disks that already hold data.
+
+How storage is mounted:
+
+- **Missing disks don't block boot.** Data disks are mounted with `nofail`, so the machine still comes up (and stays reachable over SSH).
+- **Media apps wait for their storage.** Plex, Jellyfin, the *arrs and qBittorrent get `RequiresMountsFor` both storage paths. If a disk is missing, they stay stopped instead of filling the root disk through an empty mount point.
+- **Folders are created for you.** Both paths are created as `user:media` with mode `2775`, so everything in the `media` group can write there.
+
+> [!WARNING]
+> **NTFS and exFAT** can't store Linux owners or permissions. Snowcone mounts them as the built-in user and the `media` group: it pins that user's uid to 1000 and the group's gid to 2000 when one of these disks is configured. They also recover poorly from crashes and power cuts, since Linux has no full repair tool for them. Use them to bring existing media over, then move it to btrfs, xfs or ZFS.
+>
+> If Windows was hibernated or used *Fast Startup*, NTFS is left marked "dirty" and Linux refuses to mount it read-write. Boot Windows and shut down fully, or run `sudo ntfsfix /dev/sdX1` (included when an NTFS disk is configured).
+
+```nix
+# settings.nix: media on a ZFS pool, torrents on their own xfs disk
+system = {
+  hostId = "8425e349";
+  storage = {
+    media = {
+      path = "/nas";
+      device = { fsType = "zfs"; source = "tank/media"; };
+    };
+    downloads = {
+      path = "/cache";
+      device = { fsType = "xfs"; source = "/dev/disk/by-label/cache"; };
+    };
+  };
+};
+```
 
 ### `apps`
 
@@ -186,12 +234,16 @@ Point each machine's `autoUpgrade.repo` at its own host, e.g. `github:you/snowco
 │   └── options.nix        # settings schema, defaults and validation
 ├── components/
 │   ├── common.nix         # base system: user, nix, auto-upgrade, journald
+│   ├── storage.nix        # media/download disks from system.storage
 │   ├── hw-conf.nix        # generic x86_64 hardware
 │   ├── gpu/               # nvidia / amd / intel
 │   ├── mediaServers/      # plex / jellyfin
 │   ├── apps/              # *arr stack, nginx, seerr
 │   ├── filesharing/       # smb / nfs
 │   └── virt/              # docker / sandbox vm
+├── scripts/
+│   ├── gen-hostid.sh      # generate system.hostId for ZFS
+│   └── test-installer-vm.sh # boot the live CD in a QEMU VM to test the installer
 ├── examples/settings.nix  # settings used by the test builds
 └── template/              # `nix flake init -t` starter
 ```
@@ -214,6 +266,17 @@ nix eval .#nixosConfigurations.snowcone.config.system.build.toplevel.drvPath \
 > [!NOTE]
 > Flakes only see files tracked by git, so `git add` new files before evaluating. If `nh` or `nixos-rebuild` reports *"does not provide attribute …"*, run the `nix eval` command above to see the real error.
 
+**Testing the installer:** `scripts/test-installer-vm.sh` builds a fresh live CD ISO and boots it in a UEFI QEMU VM with two blank virtio disks: `/dev/vda` (system) and `/dev/vdb` (data). It only needs Nix, because its `nix-shell` shebang pulls in QEMU.
+
+```sh
+scripts/test-installer-vm.sh             # fresh ISO, keep the VM disks from last time
+scripts/test-installer-vm.sh --wipe      # fresh ISO and blank disks
+scripts/test-installer-vm.sh --no-build  # reuse the last ISO
+scripts/test-installer-vm.sh --no-iso    # boot what you installed
+```
+
+VM files live in `.vm/` (gitignored). Size and display can be changed with `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `VM_DISPLAY`. Guest SSH is forwarded to `localhost:2222`. Anything after `--` goes straight to QEMU.
+
 **Writing a component:** components are plain NixOS modules. Read machine settings from the `settings` argument (already validated and defaulted). Don't use wrapper functions:
 
 ```nix
@@ -228,6 +291,8 @@ nix eval .#nixosConfigurations.snowcone.config.system.build.toplevel.drvPath \
 - [x] Settings-driven builds with a validated schema
 - [x] `lib.mkSnowcone` and a machine template
 - [ ] Installer ISO that detects hardware, asks a few questions, formats the data disk and writes the machine config
-- [ ] Wire up `mediaDir` and `downloadDir`
+- [x] Storage settings schema (`system.storage`, `system.hostId`)
+- [x] Storage component: mount `system.storage` devices, import ZFS pools, make media apps wait for their disks
+- [ ] Installer: write a `settings.nix` storage snippet instead of a `hardware.nix` one
 - [ ] Finish the nginx, SMB, NFS, Docker and sandbox VM components
 - [ ] Hardware support for aarch64 boards

@@ -1,0 +1,125 @@
+#!/usr/bin/env nix-shell
+#!nix-shell -i bash -I nixpkgs=flake:nixpkgs -p qemu_kvm
+# shellcheck shell=bash
+#
+# Boot the snowcone live CD in a UEFI QEMU VM with two blank disks, to test the installer.
+#
+#   scripts/test-installer-vm.sh            build a fresh ISO and boot it (keeps existing disks)
+#   scripts/test-installer-vm.sh --wipe     same, but start from blank disks
+#   scripts/test-installer-vm.sh --no-iso   boot the installed system from the disks only
+#   scripts/test-installer-vm.sh --no-build reuse the last ISO instead of rebuilding
+#   scripts/test-installer-vm.sh -- ARGS... pass extra arguments to qemu (e.g. -- -serial stdio)
+#
+# Disks (virtio, with serials so /dev/disk/by-id/ exists, like real hardware):
+#   /dev/vda  system disk  (serial sc-system)
+#   /dev/vdb  data disk    (serial sc-data)
+#
+# Environment overrides:
+#   VM_DIR=<repo>/.vm   VM_MEM=4G   VM_CPUS=4   VM_SYS_SIZE=32G   VM_DATA_SIZE=32G
+#   VM_DISPLAY=         qemu -display backend (e.g. gtk, sdl, none); default: qemu's choice
+#   VM_SSH_PORT=2222    host port forwarded to the guest's ssh (port 22)
+#
+# The installer only autostarts on tty1, so it runs in the VM window, not on a serial console.
+#
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+VM_DIR=${VM_DIR:-$REPO/.vm}
+VM_MEM=${VM_MEM:-4G}
+VM_CPUS=${VM_CPUS:-4}
+VM_SYS_SIZE=${VM_SYS_SIZE:-32G}
+VM_DATA_SIZE=${VM_DATA_SIZE:-32G}
+VM_SSH_PORT=${VM_SSH_PORT:-2222}
+
+WIPE=0 BUILD=1 USE_ISO=1
+EXTRA=()
+usage() { sed -n '4,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+while (($#)); do
+  case $1 in
+    --wipe) WIPE=1 ;;
+    --no-build) BUILD=0 ;;
+    --no-iso) USE_ISO=0 BUILD=0 ;;
+    -h | --help) usage; exit 0 ;;
+    --) shift; EXTRA=("$@"); break ;;
+    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+mkdir -p "$VM_DIR"
+SYS_IMG=$VM_DIR/system.qcow2
+DATA_IMG=$VM_DIR/data.qcow2
+VARS=$VM_DIR/efi-vars.fd # per-VM UEFI variables, so boot entries survive reboots
+ISO_LINK=$VM_DIR/iso
+
+# ── ISO ─────────────────────────────────────────────────────────────────────
+if ((BUILD)); then
+  say "Building the live CD ISO (first build takes a while)"
+  # Flakes only see git-tracked files; untracked installer files would be silently missing
+  if untracked=$(git -C "$REPO" ls-files --others --exclude-standard -- installer components builders flake.nix) && [[ -n $untracked ]]; then
+    die "untracked files won't be in the ISO - 'git add' them first:"$'\n'"$untracked"
+  fi
+  nix build --no-write-lock-file --out-link "$ISO_LINK" \
+    "$REPO#nixosConfigurations.livecd.config.system.build.isoImage"
+fi
+
+ISO=""
+if ((USE_ISO)); then
+  [[ -e $ISO_LINK ]] || die "no ISO built yet - run without --no-build"
+  ISO=$(find -L "$ISO_LINK/iso" -maxdepth 1 -name '*.iso' | head -n1)
+  [[ -n $ISO ]] || die "no .iso found under $ISO_LINK/iso"
+  say "ISO: $ISO"
+fi
+
+# ── disks + firmware ────────────────────────────────────────────────────────
+if ((WIPE)); then
+  say "Wiping VM disks and UEFI variables"
+  rm -f "$SYS_IMG" "$DATA_IMG" "$VARS"
+fi
+[[ -e $SYS_IMG ]] || { say "Creating system disk ($VM_SYS_SIZE)"; qemu-img create -q -f qcow2 "$SYS_IMG" "$VM_SYS_SIZE"; }
+[[ -e $DATA_IMG ]] || { say "Creating data disk ($VM_DATA_SIZE)"; qemu-img create -q -f qcow2 "$DATA_IMG" "$VM_DATA_SIZE"; }
+if ((!USE_ISO)) && [[ ! -s $VARS ]]; then
+  die "no installed system to boot yet - run with the ISO first"
+fi
+
+# UEFI firmware ships with qemu (edk2); the snowcone installer refuses legacy BIOS
+QEMU_SHARE=$(dirname "$(readlink -f "$(command -v qemu-system-x86_64)")")/../share/qemu
+FW_CODE=$QEMU_SHARE/edk2-x86_64-code.fd
+FW_VARS=$QEMU_SHARE/edk2-i386-vars.fd
+[[ -r $FW_CODE && -r $FW_VARS ]] || die "edk2 UEFI firmware not found in $QEMU_SHARE"
+if [[ ! -s $VARS ]]; then
+  cp "$FW_VARS" "$VARS"
+  chmod u+w "$VARS"
+fi
+
+# ── run ─────────────────────────────────────────────────────────────────────
+accel=(-machine q35)
+if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+  accel+=(-accel kvm -cpu host)
+else
+  echo "warning: /dev/kvm not usable - falling back to (very slow) software emulation" >&2
+  accel+=(-accel tcg -cpu max)
+fi
+
+args=(
+  "${accel[@]}"
+  -m "$VM_MEM" -smp "$VM_CPUS"
+  -drive "if=pflash,format=raw,readonly=on,file=$FW_CODE"
+  -drive "if=pflash,format=raw,file=$VARS"
+  -drive "file=$SYS_IMG,if=none,id=sys,format=qcow2" -device "virtio-blk-pci,drive=sys,serial=sc-system"
+  -drive "file=$DATA_IMG,if=none,id=data,format=qcow2" -device "virtio-blk-pci,drive=data,serial=sc-data"
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22"
+  -vga std
+  -name snowcone-installer-test
+)
+# The CD boots first; once installed, systemd-boot puts itself first in the UEFI boot order
+[[ -n $ISO ]] && args+=(-drive "file=$ISO,media=cdrom,readonly=on" -boot order=dc)
+[[ -n ${VM_DISPLAY:-} ]] && args+=(-display "$VM_DISPLAY")
+
+say "Starting VM (${VM_MEM} RAM, ${VM_CPUS} CPUs, ssh on localhost:$VM_SSH_PORT)"
+say "System disk: /dev/vda ($VM_SYS_SIZE)   Data disk: /dev/vdb ($VM_DATA_SIZE)"
+((USE_ISO)) && say "Tip: 'snowcone-install --dry-run' on another tty (Alt+F2 in the VM) walks through without writing"
+exec qemu-system-x86_64 "${args[@]}" "${EXTRA[@]}"

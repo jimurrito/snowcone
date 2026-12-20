@@ -379,6 +379,10 @@ in {
     inherit (fs) mountPoint fsType device label;
     options = fs.options or [ ];
   }) (builtins.attrValues cfg.fileSystems);
+  zfs = {
+    enabled = cfg.boot.zfs.enabled or false;
+    hostId = cfg.networking.hostId;
+  };
   swapDevices = map (sw: {
     inherit (sw) device;
     size = sw.size or null;
@@ -489,14 +493,25 @@ step_review() { # returns 1 to go back to repo selection
 
 # ── 4. disks ────────────────────────────────────────────────────────────────
 
-# Plan, filled in by step_disks
+# System disk plan, filled in by step_disks
 SYS_DISK="" SWAP_GIB=0
 ROOT_DEV="" ROOT_LABEL="" ROOT_FS=""
 BOOT_DEV="" BOOT_LABEL="" BOOT_MP=""
 SWAP_LABEL=""
-DATA_GROUPS=() # json per extra device declared by the config
-DATA_PLAN=()   # "format:/dev/sdX" | "existing" | "skip", parallel to DATA_GROUPS
 LIVE_DISK=""
+
+# Data storage the config already declares (json per device / zfs pool), from read_layout
+DATA_GROUPS=()
+
+# Planned data storage (parallel arrays), built in plan_storage.
+#   kind:  existing | keep | btrfs | xfs | ext4 | btrfs-raid1 | zfs-mirror | zfs-raidz1 | zfs-raidz2
+#   disks: whole disks this item owns (erased, except for keep/existing where they're just reserved)
+#   name:  filesystem label or zfs pool name
+#   mount: mount point(s)
+#   cfg:   index into DATA_GROUPS it satisfies, or -1 for new storage (-> config snippet)
+#   dev:   keep/existing: the device that is kept
+IT_KIND=() IT_DISKS=() IT_NAME=() IT_MOUNT=() IT_CFG=() IT_DEV=() IT_FS=()
+HOSTID=$(od -An -N4 -tx1 /dev/urandom | tr -d " \n") # networking.hostId for new zfs pools
 
 by_label() { # /dev/disk/by-label/foo -> foo
   [[ $1 == /dev/disk/by-label/* ]] || return 1
@@ -514,6 +529,10 @@ parent_disk() { # /dev/sda2 -> /dev/sda ; /dev/sda -> /dev/sda
 
 part() { # part /dev/nvme0n1 1 -> /dev/nvme0n1p1 ; part /dev/sda 1 -> /dev/sda1
   if [[ $1 =~ [0-9]$ ]]; then printf '%sp%s\n' "$1" "$2"; else printf '%s%s\n' "$1" "$2"; fi
+}
+
+human() { # bytes -> 3.6T / 931.5G
+  awk -v b="$1" 'BEGIN { if (b >= 1099511627776) printf "%.1fT\n", b / 1099511627776; else printf "%.1fG\n", b / 1073741824 }'
 }
 
 find_live_disk() {
@@ -536,15 +555,36 @@ disk_lines() {
 
 disk_bytes() { lsblk -bdno SIZE "$1"; }
 
-disk_in_use() { # disks already given a job (system disk or a data format target)
-  local d=$1 p
+disk_in_use() { # system disk, or owned/reserved by a planned storage item
+  local d=$1 x
   [[ $d == "$SYS_DISK" ]] && return 0
-  for p in "${DATA_PLAN[@]}"; do [[ $p == "format:$d" ]] && return 0; done
+  for x in "${IT_DISKS[@]}"; do [[ " $x " == *" $d "* ]] && return 0; done
   return 1
+}
+
+free_disk_lines() {
+  local l
+  while read -r l; do
+    [[ -n $l ]] && ! disk_in_use "${l%% *}" && printf '%s\n' "$l"
+  done < <(disk_lines)
+  return 0
 }
 
 describe_disk_contents() {
   lsblk -no NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$1" 2>/dev/null || echo "(unreadable)"
+}
+
+# Stable path for zfs vdevs: prefer model/serial ids, then wwn, then the raw node
+disk_by_id() {
+  local d=$1 l fallback=""
+  for l in /dev/disk/by-id/*; do
+    [[ -e $l && $l != *-part* && $(readlink -f "$l") == "$d" ]] || continue
+    case ${l##*/} in
+      wwn-* | nvme-eui.* | nvme-nvme.*) [[ -z $fallback ]] && fallback=$l ;;
+      *) printf '%s\n' "$l"; return 0 ;;
+    esac
+  done
+  printf '%s\n' "${fallback:-$d}"
 }
 
 layout_unsupported() {
@@ -578,13 +618,20 @@ read_layout() {
   swap=$(jq -r '[.swapDevices[] | select(.size == null) | .device | select(startswith("/dev/disk/by-label/"))][0] // empty' <<<"$INFO")
   [[ -n $swap ]] && SWAP_LABEL=$(by_label "$swap")
 
+  # Everything else the config mounts from a local disk or a zfs pool
   DATA_GROUPS=()
-  DATA_PLAN=()
   mapfile -t DATA_GROUPS < <(jq -c --arg r "$ROOT_DEV" --arg b "$BOOT_DEV" '
-    [.fileSystems[] | select(.device != $r and .device != $b and ((.device // "") | startswith("/dev/")))]
-    | group_by(.device)[]
-    | { device: .[0].device, fsType: .[0].fsType, mounts: map(.mountPoint),
-        nofail: all(.[]; (.options | index("nofail")) != null) }' <<<"$INFO")
+    def nofail: all(.[]; (.options | index("nofail")) != null);
+    ( [.fileSystems[] | select(.device != $r and .device != $b and ((.device // "") | startswith("/dev/")))]
+      | group_by(.device)[]
+      | { device: .[0].device, fsType: .[0].fsType, mounts: map(.mountPoint), nofail: nofail,
+          name: (.[0].device | if startswith("/dev/disk/by-label/") then ltrimstr("/dev/disk/by-label/") else null end) } ),
+    ( [.fileSystems[] | select(.fsType == "zfs")]
+      | group_by(.device | split("/")[0])[]
+      | { device: (.[0].device | split("/")[0]), fsType: "zfs", mounts: map(.mountPoint), nofail: nofail,
+          name: (.[0].device | split("/")[0]),
+          datasets: map({ ds: .device, mp: .mountPoint }) } )' <<<"$INFO")
+  IT_KIND=() IT_DISKS=() IT_NAME=() IT_MOUNT=() IT_CFG=() IT_DEV=() IT_FS=()
 }
 
 subvols_for() { # subvols_for DEVICE -> "mountpoint<TAB>subvol" lines ("-" when none)
@@ -601,8 +648,9 @@ pick_system_disk() {
   local choice mem_gib min_bytes size
   mapfile -t lines < <(disk_lines)
   ((${#lines[@]})) || die "No usable disks found (the install media itself is excluded)."
-  banner 4 "Disks"
+  banner 4 "System disk"
   info "System disk: gets $BOOT_MP, ${SWAP_LABEL:+swap, }and / (the OS). It will be ERASED."
+  dim "Data disks for media come next."
   [[ -n $LIVE_DISK ]] && dim "The install media ($LIVE_DISK) is hidden from this list."
   echo
   choice=$(pick "Which disk should hold the system?" "${lines[@]}")
@@ -628,66 +676,508 @@ pick_system_disk() {
   return 0
 }
 
-plan_data_disks() {
-  local i g dev fs mounts nofail lbl choice existing l
-  local -a opts lines
-  for i in "${!DATA_GROUPS[@]}"; do
-    g=${DATA_GROUPS[$i]}
-    dev=$(jq -r .device <<<"$g")
-    fs=$(jq -r .fsType <<<"$g")
-    mounts=$(jq -r '.mounts | join(", ")' <<<"$g")
-    nofail=$(jq -r .nofail <<<"$g")
-    lbl=$(by_label "$dev" || true)
+# ── 4b. data storage ────────────────────────────────────────────────────────
 
-    banner 4 "Disks"
-    info "Data disk $((i + 1)) of ${#DATA_GROUPS[@]}: the config mounts $mounts from $dev ($fs)."
-    echo
-    opts=()
-    if [[ -e $dev ]]; then
-      existing=$(readlink -f "$dev")
-      if [[ $(parent_disk "$existing") == "$SYS_DISK" ]]; then
-        warn "It currently lives on $existing - on the system disk you're about to erase."
-      else
-        dim "Already present on this machine:"
-        dim "$(describe_disk_contents "$existing")"
-        opts+=("Use existing $existing (keep its data)")
+kind_desc() {
+  case $1 in
+    btrfs) echo "btrfs, single disk" ;;
+    xfs) echo "xfs, single disk" ;;
+    ext4) echo "ext4, single disk" ;;
+    btrfs-raid1) echo "btrfs raid1 mirror" ;;
+    zfs-mirror) echo "ZFS mirror" ;;
+    zfs-raidz1) echo "ZFS raidz1" ;;
+    zfs-raidz2) echo "ZFS raidz2" ;;
+    keep) echo "kept as-is" ;;
+    existing) echo "existing, kept as-is" ;;
+  esac
+}
+
+kind_menu() { # menu entry "Label|kind" for gum --label-delimiter
+  case $1 in
+    btrfs) echo "Single disk - btrfs     checksums & snapshots; good for media|btrfs" ;;
+    xfs) echo "Single disk - xfs       no copy-on-write; good for a download/torrent cache|xfs" ;;
+    ext4) echo "Single disk - ext4|ext4" ;;
+    btrfs-raid1) echo "Mirror - btrfs raid1    2+ disks, survives 1 disk failing|btrfs-raid1" ;;
+    zfs-mirror) echo "Mirror - ZFS mirror     2+ disks, every disk is a full copy|zfs-mirror" ;;
+    zfs-raidz1) echo "Parity - ZFS raidz1     3+ disks, survives 1 disk failing|zfs-raidz1" ;;
+    zfs-raidz2) echo "Parity - ZFS raidz2     4+ disks, survives 2 disks failing|zfs-raidz2" ;;
+    keep) echo "Keep a disk as-is       no changes; get its label/UUID for the config|keep" ;;
+    existing) echo "Use what's already there (keep its data)|existing" ;;
+  esac
+}
+
+kind_min_disks() {
+  case $1 in
+    btrfs | xfs | ext4) echo 1 ;;
+    btrfs-raid1 | zfs-mirror) echo 2 ;;
+    zfs-raidz1) echo 3 ;;
+    zfs-raidz2) echo 4 ;;
+    *) echo 0 ;;
+  esac
+}
+
+kind_fs() { # filesystem type a kind produces
+  case $1 in
+    btrfs | btrfs-raid1) echo btrfs ;;
+    zfs-*) echo zfs ;;
+    *) echo "$1" ;;
+  esac
+}
+
+usable_bytes() { # usable_bytes KIND DISK... (rough)
+  local kind=$1 d s min=0 max=0 total=0 n=0
+  shift
+  for d in "$@"; do
+    s=$(disk_bytes "$d")
+    total=$((total + s))
+    n=$((n + 1))
+    ((min == 0 || s < min)) && min=$s
+    ((s > max)) && max=$s
+  done
+  case $kind in
+    btrfs-raid1) # every chunk on two different disks
+      local half=$((total / 2)) rest=$((total - max))
+      if ((rest < half)); then echo "$rest"; else echo "$half"; fi
+      ;;
+    zfs-mirror) echo "$min" ;;
+    zfs-raidz1) echo $(((n - 1) * min)) ;;
+    zfs-raidz2) echo $(((n - 2) * min)) ;;
+    *) echo "$total" ;;
+  esac
+}
+
+group_desc() { # human description of DATA_GROUPS[i]
+  local g=${DATA_GROUPS[$1]}
+  jq -r --arg q "'" '"\(.mounts | join(", "))  (\(.fsType) \(if .name then "\($q)\(.name)\($q)" else .device end))"' <<<"$g"
+}
+
+group_planned() { # is DATA_GROUPS[i] covered by a planned item?
+  local c
+  for c in "${IT_CFG[@]}"; do [[ $c == "$1" ]] && return 0; done
+  return 1
+}
+
+item_desc() {
+  local i=$1 disks="" d
+  for d in ${IT_DISKS[$i]}; do disks+="${d#/dev/} "; done
+  case ${IT_KIND[$i]} in
+    keep | existing) printf '%s %s -> %s' "${IT_DEV[$i]}" "($(kind_desc "${IT_KIND[$i]}"))" "${IT_MOUNT[$i]:-its own mountpoints}" ;;
+    *) printf "%s '%s' on %s-> %s" "$(kind_desc "${IT_KIND[$i]}")" "${IT_NAME[$i]}" "$disks" "${IT_MOUNT[$i]}" ;;
+  esac
+}
+
+add_item() { # add_item KIND DISKS NAME MOUNT CFG DEV FS
+  IT_KIND+=("$1") IT_DISKS+=("$2") IT_NAME+=("$3") IT_MOUNT+=("$4") IT_CFG+=("$5") IT_DEV+=("$6") IT_FS+=("$7")
+  log "planned: $(item_desc $((${#IT_KIND[@]} - 1)))"
+}
+
+remove_item() {
+  local -a opts=()
+  local i choice
+  for i in "${!IT_KIND[@]}"; do opts+=("$((i + 1)). $(item_desc "$i")|$i"); done
+  choice=$(gum choose --header "Remove which?" --label-delimiter "|" "${opts[@]}") || return 0
+  [[ -z $choice ]] && return 0
+  unset 'IT_KIND[choice]' 'IT_DISKS[choice]' 'IT_NAME[choice]' 'IT_MOUNT[choice]' 'IT_CFG[choice]' 'IT_DEV[choice]' 'IT_FS[choice]'
+  IT_KIND=("${IT_KIND[@]}") IT_DISKS=("${IT_DISKS[@]}") IT_NAME=("${IT_NAME[@]}")
+  IT_MOUNT=("${IT_MOUNT[@]}") IT_CFG=("${IT_CFG[@]}") IT_DEV=("${IT_DEV[@]}") IT_FS=("${IT_FS[@]}")
+}
+
+used_names() {
+  printf '%s\n' "$ROOT_LABEL" "$BOOT_LABEL" "$SWAP_LABEL" "${IT_NAME[@]}"
+}
+
+used_mounts() {
+  jq -r '.fileSystems[].mountPoint' <<<"$INFO"
+  local i
+  for i in "${!IT_KIND[@]}"; do
+    ((IT_CFG[i] < 0)) && [[ -n ${IT_MOUNT[$i]} ]] && printf '%s\n' "${IT_MOUNT[$i]}"
+  done
+  return 0
+}
+
+prompt_name() { # prompt_name KIND DEFAULT -> a valid, unused label / pool name
+  local kind=$1 def=$2 v max=255 what="Label"
+  case $kind in
+    xfs) max=12 ;;
+    ext4) max=16 ;;
+    zfs-*) what="Pool name" ;;
+  esac
+  while true; do
+    v=$(prompt "$what for this storage (max $max chars; letters, digits, - and _)" "$def" "$def")
+    if [[ $kind == zfs-* ]]; then
+      [[ $v =~ ^[A-Za-z][A-Za-z0-9_.-]*$ && ! $v =~ ^(mirror|raidz|draid|spare|log|cache|special) ]] ||
+        { warn >&2 "Pool names start with a letter, use letters, digits, - _ . and can't be a vdev keyword."; continue; }
+    else
+      [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { warn >&2 "Use letters, digits, - and _ only."; continue; }
+    fi
+    ((${#v} <= max)) || { warn >&2 "$what is too long for $(kind_fs "$kind") (max $max)."; continue; }
+    if used_names | grep -qxF "$v"; then warn >&2 "'$v' is already used."; continue; fi
+    printf '%s\n' "$v"
+    return 0
+  done
+}
+
+suggest_mount() { # suggest_mount KIND NAME
+  local kind=$1 name=$2 s want=""
+  s=$(jq -c '.settings' <<<"$INFO")
+  if [[ $s != null ]]; then
+    if [[ $kind == xfs ]]; then want=$(jq -r .system.downloadDir <<<"$s"); else want=$(jq -r .system.mediaDir <<<"$s"); fi
+  fi
+  if [[ -n $want && $want != / ]] && ! used_mounts | grep -qxF "$want"; then
+    echo "$want"
+  else
+    echo "/mnt/$name"
+  fi
+}
+
+prompt_mount() { # prompt_mount DEFAULT -> valid, unused mount point
+  local v
+  while true; do
+    v=$(prompt "Mount point" "$1" "$1")
+    v=${v%/}
+    [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || { warn >&2 "Use an absolute path like /nas (no spaces)."; continue; }
+    if [[ $v =~ ^/(boot|nix|etc|usr|proc|sys|dev|run|bin|sbin|lib|lib64|var|tmp|root)(/|$) && ! $v =~ ^/var/lib/. ]]; then
+      warn >&2 "$v is part of the OS; pick something like /nas or /mnt/cache."
+      continue
+    fi
+    if used_mounts | grep -qxF "$v"; then warn >&2 "$v is already used."; continue; fi
+    printf '%s\n' "$v"
+    return 0
+  done
+}
+
+pick_disks() { # pick_disks HEADER MIN [single] -> chosen disk paths, one per line; 1 if not enough
+  local header=$1 min=$2 single=${3:-} sel n
+  local -a lines
+  mapfile -t lines < <(free_disk_lines)
+  if ((${#lines[@]} < min)); then
+    warn >&2 "Needs at least $min free disk(s); ${#lines[@]} left."
+    sleep 2
+    return 1
+  fi
+  if [[ $single == single ]]; then
+    sel=$(gum choose --header "$header" "${lines[@]}") || return 1
+    printf '%s\n' "${sel%% *}"
+    return 0
+  fi
+  while true; do
+    sel=$(gum choose --no-limit --header "$header  (space/x = select, enter = done)" \
+      --cursor-prefix ">[ ] " --unselected-prefix " [ ] " --selected-prefix " [x] " "${lines[@]}") || return 1
+    n=$(grep -c . <<<"$sel" || true)
+    if ((n >= min)); then
+      awk '{print $1}' <<<"$sel"
+      return 0
+    fi
+    warn >&2 "Select at least $min disk(s) - you selected $n."
+  done
+}
+
+confirm_disk_wipe_preview() { # show what's on disks about to be planned for erasing
+  local d
+  for d in "$@"; do dim "$(describe_disk_contents "$d")"; done
+}
+
+size_mismatch_warning() {
+  local d s min=0 max=0
+  for d in "$@"; do
+    s=$(disk_bytes "$d")
+    ((min == 0 || s < min)) && min=$s
+    ((s > max)) && max=$s
+  done
+  if ((max > min + min / 20)); then
+    warn "Disk sizes differ ($(human "$min") to $(human "$max")); a mirror/raidz only uses $(human "$min") of each disk."
+  fi
+  return 0
+}
+
+# Existing filesystems on non-system disks (one per filesystem, members of a pool/raid deduped)
+keep_candidates() {
+  lsblk -J -b -p -o NAME,TYPE,FSTYPE,LABEL,UUID,SIZE,PKNAME | jq -r --arg sys "$SYS_DISK" --arg live "$LIVE_DISK" '
+    def h: if . >= 1099511627776 then "\(. / 1099511627776 * 10 | floor / 10)T"
+           else "\(. / 1073741824 * 10 | floor / 10)G" end;
+    [.blockdevices[] | ., (.children // [])[] ]
+    | map(select(.fstype != null and .fstype != "swap" and .uuid != null))
+    | map(select((.pkname // .name) != $sys and (.pkname // .name) != $live and .name != $sys))
+    | unique_by(.uuid)[]
+    | "\(.name)  \(.size | h)  \(.fstype)  \(if .label then "label=\(.label)" else "uuid=\(.uuid)" end)"'
+}
+
+reserve_disks_for() { # disks holding any member of the filesystem on DEV (same UUID)
+  local uuid
+  uuid=$(lsblk -no UUID "$1" 2>/dev/null | head -n1)
+  if [[ -n $uuid ]]; then
+    lsblk -J -p -o NAME,UUID,PKNAME | jq -r --arg u "$uuid" '
+      [.blockdevices[] | ., (.children // [])[]] | map(select(.uuid == $u)) | .[] | (.pkname // .name)' | sort -u | paste -sd' '
+  else
+    parent_disk "$1"
+  fi
+}
+
+add_keep() {
+  local -a lines
+  local choice dev fs label mount l
+  lines=()
+  while read -r l; do
+    [[ -n $l ]] && ! disk_in_use "$(parent_disk "${l%% *}")" && lines+=("$l")
+  done < <(keep_candidates)
+  if ((${#lines[@]} == 0)); then
+    warn "No existing filesystems found on the remaining disks."
+    sleep 2
+    return 1
+  fi
+  choice=$(gum choose --header "Which filesystem should be kept as-is?" "${lines[@]}") || return 1
+  dev=${choice%% *}
+  fs=$(lsblk -no FSTYPE "$dev" | head -n1)
+  label=$(lsblk -no LABEL "$dev" | head -n1)
+  if [[ $fs == zfs_member ]]; then # label is the pool name; ZFS mounts it itself
+    add_item keep "$(reserve_disks_for "$dev")" "$label" "" -1 "$dev" zfs
+    return 0
+  fi
+  [[ $fs == ntfs ]] && fs=ntfs3
+  # Only reference it by label when the label is unique-looking and path-safe; else by UUID
+  if [[ ! $label =~ ^[A-Za-z0-9_.-]+$ ]] || (($(blkid -c /dev/null -o device -t LABEL="$label" 2>/dev/null | wc -l) > 1)); then
+    label=""
+  fi
+  banner 4 "Data disks"
+  info "Keeping $dev ($fs) as-is"
+  dim "$(describe_disk_contents "$dev")"
+  echo
+  mount=$(prompt_mount "$(suggest_mount keep "${label:-data}")")
+  add_item keep "$(reserve_disks_for "$dev")" "$label" "$mount" -1 "$dev" "$fs"
+}
+
+add_storage() {
+  local target=-1 i choice kind min name mount n=0 d sel def
+  local -a topts=() kinds=() disks=() menu=()
+
+  # What is it for: a filesystem the config declares, or something new?
+  for i in "${!DATA_GROUPS[@]}"; do
+    group_planned "$i" || topts+=("For the config: $(group_desc "$i")|$i")
+  done
+  if ((${#topts[@]})); then
+    choice=$(gum choose --header "What is this storage for?" --label-delimiter "|" \
+      "${topts[@]}" "New storage (not in the config yet - you'll get a snippet to add)|-1") || return 1
+    target=$choice
+  fi
+
+  local g="" fs="" gname="" dev=""
+  if ((target >= 0)); then
+    g=${DATA_GROUPS[$target]}
+    fs=$(jq -r .fsType <<<"$g")
+    gname=$(jq -r '.name // empty' <<<"$g")
+    dev=$(jq -r .device <<<"$g")
+    if [[ $fs == zfs ]]; then
+      if command -v zpool >/dev/null && zpool import 2>/dev/null | grep -qE "^\s*pool: $gname\$"; then kinds+=(existing); fi
+      kinds+=(zfs-mirror zfs-raidz1 zfs-raidz2)
+    else
+      [[ -e $dev ]] && kinds+=(existing)
+      if [[ -n $gname ]]; then
+        case $fs in
+          btrfs) kinds+=(btrfs btrfs-raid1) ;;
+          xfs) ((${#gname} <= 12)) && kinds+=(xfs) ;;
+          ext4) ((${#gname} <= 16)) && kinds+=(ext4) ;;
+        esac
       fi
     fi
-    if [[ -n $lbl ]] && supported_fs "$fs"; then
-      mapfile -t lines < <(disk_lines)
-      for l in "${lines[@]}"; do
-        disk_in_use "${l%% *}" || opts+=("Erase & format: $l")
-      done
-    elif [[ -z $lbl ]]; then
-      dim "It isn't declared by label, so the installer can't create it - only reuse it."
-    else
-      dim "The installer can't create $fs filesystems yet."
+    if ((${#kinds[@]} == 0)); then
+      warn "The installer can't create this one ($fs on $dev) - it needs a /dev/disk/by-label/ device with btrfs, xfs or ext4, or a zfs pool. Set it up by hand later."
+      sleep 3
+      return 1
     fi
-    opts+=("Skip - set it up later")
-    [[ $nofail != true ]] && warn "Without 'nofail' in its options, boot stops in emergency mode if this disk is missing."
-    echo
+  else
+    kinds=(btrfs xfs btrfs-raid1 zfs-mirror zfs-raidz1 zfs-raidz2 keep)
+  fi
 
-    choice=$(pick "What should provide $mounts?" "${opts[@]}")
-    case $choice in
-      Use*) DATA_PLAN[i]=existing ;;
-      Erase*)
-        choice=${choice#Erase & format: }
-        DATA_PLAN[i]="format:${choice%% *}"
-        ;;
-      *) DATA_PLAN[i]=skip ;;
+  for kind in "${kinds[@]}"; do menu+=("$(kind_menu "$kind")"); done
+  kind=$(gum choose --header "What kind of storage?" --label-delimiter "|" "${menu[@]}") || return 1
+
+  case $kind in
+    keep)
+      add_keep
+      return
+      ;;
+    existing)
+      local mounts
+      mounts=$(jq -r '.mounts | join(", ")' <<<"$g")
+      if [[ $fs == zfs ]]; then
+        add_item existing "" "$dev" "$mounts" "$target" "pool $dev" zfs
+      elif [[ $(parent_disk "$dev") == "$SYS_DISK" ]]; then
+        warn "$dev is on the system disk, which gets erased."
+        sleep 3
+        return 1
+      else
+        add_item existing "$(reserve_disks_for "$dev")" "" "$mounts" "$target" "$(readlink -f "$dev")" "$fs"
+      fi
+      return 0
+      ;;
+  esac
+
+  min=$(kind_min_disks "$kind")
+  if ((min == 1 && target < 0)); then
+    # Single-disk kinds: format several disks in one go, each its own filesystem
+    sel=$(pick_disks "Disks to format as $kind (each becomes its own filesystem)" 1) || return 1
+    mapfile -t disks <<<"$sel"
+    for d in "${disks[@]}"; do
+      n=$((n + 1))
+      banner 4 "Data disks"
+      info "$d  ($(human "$(disk_bytes "$d")")) -> $(kind_desc "$kind")   [$n of ${#disks[@]}]"
+      confirm_disk_wipe_preview "$d"
+      echo
+      def=data
+      [[ $kind == xfs ]] && def=cache
+      ((${#disks[@]} > 1)) && def="$def$n"
+      name=$(prompt_name "$kind" "$def")
+      mount=$(prompt_mount "$(suggest_mount "$kind" "$name")")
+      add_item "$kind" "$d" "$name" "$mount" -1 "" "$(kind_fs "$kind")"
+    done
+    return 0
+  fi
+
+  if ((min == 1)); then
+    sel=$(pick_disks "Disk for $(group_desc "$target")" 1 single) || return 1
+  else
+    sel=$(pick_disks "Disks for the $(kind_desc "$kind") (at least $min)" "$min") || return 1
+  fi
+  mapfile -t disks <<<"$sel"
+
+  banner 4 "Data disks"
+  info "$(kind_desc "$kind") on ${disks[*]}: about $(human "$(usable_bytes "$kind" "${disks[@]}")") usable"
+  ((min > 1)) && size_mismatch_warning "${disks[@]}"
+  confirm_disk_wipe_preview "${disks[@]}"
+  echo
+  if ((target >= 0)); then
+    name=$gname
+    mount=$(jq -r '.mounts | join(", ")' <<<"$g")
+    gum confirm "Use these disks for $mount? (erased at install)" || return 1
+  else
+    def=media
+    [[ $kind == zfs-* ]] && def=tank
+    name=$(prompt_name "$kind" "$def")
+    mount=$(prompt_mount "$(suggest_mount "$kind" "$name")")
+  fi
+  add_item "$kind" "${disks[*]}" "$name" "$mount" "$target" "" "$(kind_fs "$kind")"
+}
+
+render_storage_status() {
+  local i j planned l
+  if ((${#DATA_GROUPS[@]})); then
+    echo "The config mounts:"
+    for i in "${!DATA_GROUPS[@]}"; do
+      planned=""
+      for j in "${!IT_KIND[@]}"; do ((IT_CFG[j] == i)) && planned=$(item_desc "$j"); done
+      echo "  $(group_desc "$i")"
+      if [[ -n $planned ]]; then
+        echo "     -> $planned"
+      elif jq -e .nofail <<<"${DATA_GROUPS[$i]}" >/dev/null; then
+        echo "     -> NOT SET UP (has nofail: the system boots without it)"
+      else
+        echo "     -> NOT SET UP (no nofail: boot stops until it exists!)"
+      fi
+    done
+  else
+    echo "The config declares no data disks."
+  fi
+  echo
+  local new=0
+  for i in "${!IT_KIND[@]}"; do ((IT_CFG[i] < 0)) && new=1; done
+  if ((new)); then
+    echo "New storage (you'll get a config snippet for these):"
+    for i in "${!IT_KIND[@]}"; do ((IT_CFG[i] < 0)) && echo "  $(item_desc "$i")"; done
+    echo
+  fi
+  echo "Free disks:"
+  l=$(free_disk_lines)
+  if [[ -n $l ]]; then printf "  %s\n" "${l//$'\n'/$'\n  '}"; else echo "  (none)"; fi
+}
+
+unsatisfied_ok() { # warn about config storage left unplanned / zfs prerequisites; 0 = carry on
+  local i bad=0 msgs=0
+  for i in "${!DATA_GROUPS[@]}"; do
+    group_planned "$i" && continue
+    jq -e .nofail <<<"${DATA_GROUPS[$i]}" >/dev/null || bad=1
+  done
+  if ((bad)); then
+    warn "Some filesystems the config mounts without 'nofail' aren't set up. The installed system will stop in emergency mode at boot until they exist."
+    msgs=1
+  fi
+  if zfs_needed_for_config && ! jq -e '.zfs.enabled and .zfs.hostId != null' <<<"$INFO" >/dev/null; then
+    warn "The config mounts ZFS datasets but doesn't enable ZFS (boot.supportedFilesystems) and/or set networking.hostId. Add both to the config or the pool won't import."
+    msgs=1
+  fi
+  ((msgs)) || return 0
+  gum confirm --default=false "Continue anyway?"
+}
+
+plan_storage() {
+  local -a opts
+  while true; do
+    banner 4 "Data disks"
+    panel "$C_BLUE" "$(render_storage_status)"
+    echo
+    opts=()
+    [[ -n $(free_disk_lines) || -n $(keep_candidates) ]] && opts+=("Add storage")
+    ((${#IT_KIND[@]})) && opts+=("Remove planned storage")
+    opts+=("Done")
+    case $(pick "Data disks" "${opts[@]}") in
+      Add*) add_storage || true ;;
+      Remove*) remove_item ;;
+      Done) unsatisfied_ok && return 0 ;;
     esac
   done
+}
+
+zfs_needed_for_config() { # 0 if a planned item creates/uses zfs for the config itself
+  local i
+  for i in "${!IT_KIND[@]}"; do ((IT_CFG[i] >= 0)) && [[ ${IT_FS[$i]} == zfs ]] && return 0; done
+  return 1
 }
 
 step_disks() { # returns 1 to go back to repo selection
   find_live_disk
   read_layout || return 1
   pick_system_disk
-  plan_data_disks
-  if jq -e '.fileSystems | any(.fsType == "zfs")' <<<"$INFO" >/dev/null; then
-    warn "This config uses ZFS. Creating ZFS pools isn't supported by the installer yet - create them by hand before booting."
-    gum confirm "Continue?" || return 1
+  plan_storage
+}
+
+# Nix for storage the config doesn't know about yet - goes into the host's hardware.nix
+storage_snippet() {
+  local i any=0 pools=() dev opts
+  for i in "${!IT_KIND[@]}"; do ((IT_CFG[i] < 0)) && any=1; done
+  ((any)) || return 0
+  echo "# Data storage set up by snowcone-install for $HOST on $(date +%F)."
+  echo "# Add this to the host's hardware.nix in your config repo, then push."
+  echo "{"
+  for i in "${!IT_KIND[@]}"; do
+    ((IT_CFG[i] < 0)) || continue
+    if [[ ${IT_FS[$i]} == zfs ]]; then
+      pools+=("${IT_NAME[$i]}")
+      continue
+    fi
+    if [[ -n ${IT_NAME[$i]} ]]; then
+      dev="/dev/disk/by-label/${IT_NAME[$i]}"
+    else
+      dev="/dev/disk/by-uuid/$(lsblk -no UUID "${IT_DEV[$i]}" 2>/dev/null | head -n1)"
+    fi
+    case ${IT_FS[$i]} in
+      btrfs | xfs | ext4) opts='"nofail" "noatime"' ;;
+      *) opts='"nofail"' ;;
+    esac
+    echo "  # $(item_desc "$i")"
+    echo "  fileSystems.\"${IT_MOUNT[$i]}\" = {"
+    echo "    device = \"$dev\";"
+    echo "    fsType = \"${IT_FS[$i]}\";"
+    echo "    options = [ $opts ];"
+    echo "  };"
+  done
+  if ((${#pools[@]})); then
+    echo "  # ZFS: pools are imported at boot and mounted at their own mountpoint"
+    jq -e '.zfs.enabled' <<<"$INFO" >/dev/null || echo "  boot.supportedFilesystems = [ \"zfs\" ];"
+    if jq -e '.zfs.hostId == null' <<<"$INFO" >/dev/null; then
+      echo "  networking.hostId = \"$HOSTID\"; # required by ZFS; any 8 hex digits, unique per machine"
+    fi
+    echo "  boot.zfs.extraPools = [ $(printf '"%s" ' "${pools[@]}")];"
   fi
+  echo "}"
 }
 
 # ── 5. options ──────────────────────────────────────────────────────────────
@@ -706,29 +1196,29 @@ step_options() {
 # ── 6. summary ──────────────────────────────────────────────────────────────
 
 wipe_list() { # every disk that will be erased
-  local p
+  local i d
   echo "$SYS_DISK"
-  for p in "${DATA_PLAN[@]}"; do [[ $p == format:* ]] && echo "${p#format:}"; done
-  return 0
-}
-
-labels_to_create() {
-  local i lbl
-  echo "$ROOT_LABEL"
-  echo "$BOOT_LABEL"
-  [[ -n $SWAP_LABEL ]] && echo "$SWAP_LABEL"
-  for i in "${!DATA_GROUPS[@]}"; do
-    if [[ ${DATA_PLAN[$i]} == format:* ]]; then
-      lbl=$(by_label "$(jq -r .device <<<"${DATA_GROUPS[$i]}")")
-      echo "$lbl"
-    fi
+  for i in "${!IT_KIND[@]}"; do
+    [[ ${IT_KIND[$i]} == keep || ${IT_KIND[$i]} == existing ]] && continue
+    for d in ${IT_DISKS[$i]}; do echo "$d"; done
   done
   return 0
 }
 
-# Labels we create that also exist on disks we are NOT wiping -> ambiguous mounts on boot
+labels_to_create() {
+  local i
+  echo "$ROOT_LABEL"
+  echo "$BOOT_LABEL"
+  [[ -n $SWAP_LABEL ]] && echo "$SWAP_LABEL"
+  for i in "${!IT_KIND[@]}"; do
+    case ${IT_KIND[$i]} in btrfs | xfs | ext4 | btrfs-raid1) echo "${IT_NAME[$i]}" ;; esac
+  done
+  return 0
+}
+
+# Labels/pools we create that also exist on disks we are NOT wiping -> ambiguous on boot
 duplicate_label_warnings() {
-  local lbl dev wipes
+  local lbl dev wipes i
   wipes=$(wipe_list)
   while read -r lbl; do
     while read -r dev; do
@@ -737,10 +1227,17 @@ duplicate_label_warnings() {
       warn "Label '$lbl' already exists on $dev, which isn't being erased. Two disks with the same label means the wrong one may be mounted. Wipe or relabel it first."
     done < <(blkid -c /dev/null -o device -t LABEL="$lbl" 2>/dev/null || true)
   done < <(labels_to_create)
+  command -v zpool >/dev/null || return 0
+  for i in "${!IT_KIND[@]}"; do
+    [[ ${IT_KIND[$i]} == zfs-* ]] || continue
+    if zpool import 2>/dev/null | grep -qE "^\s*pool: ${IT_NAME[$i]}\$"; then
+      warn "A ZFS pool named '${IT_NAME[$i]}' already exists on this machine's disks. If those disks aren't the ones being erased, pick another pool name."
+    fi
+  done
 }
 
 render_summary() {
-  local i g dev mounts d
+  local i d mp sv
   {
     kv "Config" "$FLAKE#$HOST @ ${REV:0:12}"
     kv "Hostname" "$(jq -r .hostName <<<"$INFO")"
@@ -752,44 +1249,54 @@ render_summary() {
     while IFS=$'\t' read -r mp sv; do
       [[ $sv != - ]] && echo "       subvolume '$sv' -> $mp"
     done < <(subvols_for "$ROOT_DEV")
-    for i in "${!DATA_GROUPS[@]}"; do
-      g=${DATA_GROUPS[$i]}
-      dev=$(jq -r .device <<<"$g")
-      mounts=$(jq -r '.mounts | join(", ")' <<<"$g")
+
+    for i in "${!IT_KIND[@]}"; do
       echo
-      case ${DATA_PLAN[$i]} in
-        format:*)
-          d=${DATA_PLAN[$i]#format:}
-          echo "DATA DISK - $d - WILL BE ERASED"
-          echo "  $(jq -r .fsType <<<"$g") label '$(by_label "$dev")' -> $mounts"
+      case ${IT_KIND[$i]} in
+        keep | existing)
+          echo "DATA - keep ${IT_DEV[$i]} as-is -> ${IT_MOUNT[$i]:-its own mountpoints}"
           ;;
-        existing) echo "DATA - keep existing $(readlink -f "$dev") -> $mounts" ;;
-        skip) echo "DATA - $mounts: skipped ($dev must be set up later)" ;;
+        *)
+          echo "DATA - $(kind_desc "${IT_KIND[$i]}") '${IT_NAME[$i]}' -> ${IT_MOUNT[$i]}"
+          # shellcheck disable=SC2086 # word-split the disk list on purpose
+          echo "  about $(human "$(usable_bytes "${IT_KIND[$i]}" ${IT_DISKS[$i]})") usable; WILL ERASE:"
+          for d in ${IT_DISKS[$i]}; do echo "    $d  $(human "$(disk_bytes "$d")")  $(lsblk -dno MODEL "$d" 2>/dev/null)"; done
+          ;;
       esac
+      ((IT_CFG[i] < 0)) && echo "  (new - add the generated snippet to the config)"
     done
-    if ((${#DATA_GROUPS[@]} == 0)); then
+    for i in "${!DATA_GROUPS[@]}"; do
+      group_planned "$i" || { echo; echo "DATA - $(group_desc "$i"): NOT set up"; }
+    done
+    if ((${#DATA_GROUPS[@]} == 0 && ${#IT_KIND[@]} == 0)); then
       echo
-      echo "No data disks are declared by this config;"
-      echo "media will be stored on the system disk."
+      echo "No data disks; media will be stored on the system disk."
     fi
     echo
     kv "Reboot after" "$( ((AUTO_REBOOT)) && echo yes || echo "no - you'll be asked")"
   }
 }
 
-step_summary() { # returns 0 = go, 1 = redo disks, 2 = start over
-  local d answer
+step_summary() { # returns 0 = go, 1 = change data disks, 2 = start over, 3 = change all disks
+  local d answer snippet
   banner 6 "Summary"
   panel "$C_WARN" "$(render_summary)"
   duplicate_label_warnings
+  snippet=$(storage_snippet)
+  if [[ -n $snippet ]]; then
+    echo
+    info "Config snippet for the new storage (saved to /etc/snowcone/storage.nix on the new system):"
+    panel "$C_DIM" "$snippet"
+  fi
   echo
   info "Current contents of the disks that will be erased:"
   while read -r d; do
     dim "$(describe_disk_contents "$d")"
   done < <(wipe_list)
   echo
-  case $(pick "Ready?" "Erase the disks above and install" "Change disk choices" "Start over" "Quit") in
-    Change*) return 1 ;;
+  case $(pick "Ready?" "Erase the disks above and install" "Change data disks" "Change system disk (resets data disks)" "Start over" "Quit") in
+    "Change data disks") return 1 ;;
+    Change*) return 3 ;;
     Start*) return 2 ;;
     Quit) exit 1 ;;
   esac
@@ -825,6 +1332,12 @@ wipe_disk() {
 
 settle() { try partprobe "$1"; try udevadm settle; }
 
+single_partition() { # single_partition DISK NAME -> one partition spanning the disk
+  wipe_disk "$1"
+  step "Partitioning $1" sgdisk -n1:0:0 -t1:8300 -c1:"$2" "$1"
+  settle "$1"
+}
+
 make_fs() { # make_fs FSTYPE LABEL DEVICE
   local fs=$1 label=$2 dev=$3
   case $fs in
@@ -849,21 +1362,65 @@ make_subvols() { # make_subvols DEVICE CONFIG_DEVICE (btrfs only)
   step "Unmounting $dev" umount "$tmp"
 }
 
-mount_plan() { # "mountpoint<TAB>device<TAB>subvol" for everything to mount, sorted parents first
-  local i
+create_item() { # create_item INDEX
+  local i=$1 kind=${IT_KIND[$1]} name=${IT_NAME[$1]} cfg=${IT_CFG[$1]} d ds
+  local -a disks parts=() ids=() mopt=()
+  read -ra disks <<<"${IT_DISKS[$i]}"
+  [[ $kind == keep || $kind == existing ]] && return 0
+  echo
+  info "Creating $(kind_desc "$kind") '$name' on ${disks[*]}"
+  case $kind in
+    btrfs | xfs | ext4)
+      single_partition "${disks[0]}" "$name"
+      make_fs "$kind" "$name" "$(part "${disks[0]}" 1)"
+      ((cfg >= 0)) && [[ $kind == btrfs ]] && make_subvols "$(part "${disks[0]}" 1)" "$(jq -r .device <<<"${DATA_GROUPS[$cfg]}")"
+      ;;
+    btrfs-raid1)
+      for d in "${disks[@]}"; do
+        single_partition "$d" "$name"
+        parts+=("$(part "$d" 1)")
+      done
+      step "Creating btrfs raid1 '$name'" mkfs.btrfs -f -L "$name" -d raid1 -m raid1 "${parts[@]}"
+      try btrfs device scan
+      ((cfg >= 0)) && make_subvols "${parts[0]}" "$(jq -r .device <<<"${DATA_GROUPS[$cfg]}")"
+      ;;
+    zfs-*)
+      for d in "${disks[@]}"; do
+        wipe_disk "$d"
+        ids+=("$(disk_by_id "$d")")
+      done
+      try udevadm settle
+      # Config-managed datasets get legacy mounts (the config mounts them via fileSystems);
+      # new pools mount themselves at the chosen mountpoint.
+      if ((cfg >= 0)); then mopt=(-O mountpoint=none); else mopt=(-m "${IT_MOUNT[$i]}"); fi
+      step "Creating ZFS pool '$name' (${kind#zfs-})" zpool create -f -R /run/snowcone-zfs \
+        -o ashift=12 -O compression=lz4 -O atime=off -O xattr=sa -O acltype=posixacl \
+        "${mopt[@]}" "$name" "${kind#zfs-}" "${ids[@]}"
+      if ((cfg >= 0)); then
+        while read -r ds; do
+          if [[ $ds == "$name" ]]; then
+            step "Setting $ds to legacy mount" zfs set mountpoint=legacy "$ds"
+          else
+            step "Creating dataset $ds" zfs create -p -o mountpoint=legacy "$ds"
+          fi
+        done < <(jq -r '.datasets[].ds' <<<"${DATA_GROUPS[$cfg]}")
+      fi
+      # Exported pools import cleanly on the installed system (different hostid)
+      step "Exporting pool '$name'" zpool export "$name"
+      ;;
+  esac
+  return 0
+}
+
+mount_plan() { # "mountpoint<TAB>device<TAB>subvol" for the OS filesystems, sorted parents first
   {
     subvols_for "$ROOT_DEV" | awk -F'\t' -v d="$ROOT_DEV" '{print $1 "\t" d "\t" $2}'
     printf '%s\t%s\t-\n' "$BOOT_MP" "$BOOT_DEV"
-    for i in "${!DATA_GROUPS[@]}"; do
-      [[ ${DATA_PLAN[$i]} == skip ]] && continue
-      subvols_for "$(jq -r .device <<<"${DATA_GROUPS[$i]}")" |
-        awk -F'\t' -v d="$(jq -r .device <<<"${DATA_GROUPS[$i]}")" '{print $1 "\t" d "\t" $2}'
-    done
   } | sort -t$'\t' -k1,1
 }
 
 step_execute() {
-  local i g dev disk mp sv
+  local i dev mp sv
   banner 7 "Installing"
   DISKS_TOUCHED=1
   ((DRY_RUN)) && DISKS_TOUCHED=0
@@ -883,23 +1440,12 @@ step_execute() {
   make_fs "$ROOT_FS" "$ROOT_LABEL" "$(part "$SYS_DISK" 3)"
   [[ $ROOT_FS == btrfs ]] && make_subvols "$(part "$SYS_DISK" 3)" "$ROOT_DEV"
 
-  # Data disks: one partition spanning the disk
-  for i in "${!DATA_GROUPS[@]}"; do
-    [[ ${DATA_PLAN[$i]} == format:* ]] || continue
-    g=${DATA_GROUPS[$i]}
-    dev=$(jq -r .device <<<"$g")
-    disk=${DATA_PLAN[$i]#format:}
-    echo
-    info "Preparing data disk $disk"
-    wipe_disk "$disk"
-    step "Partitioning $disk" sgdisk -n1:0:0 -t1:8300 -c1:"$(by_label "$dev")" "$disk"
-    settle "$disk"
-    make_fs "$(jq -r .fsType <<<"$g")" "$(by_label "$dev")" "$(part "$disk" 1)"
-    [[ $(jq -r .fsType <<<"$g") == btrfs ]] && make_subvols "$(part "$disk" 1)" "$dev"
-  done
+  # Data storage
+  for i in "${!IT_KIND[@]}"; do create_item "$i"; done
   try udevadm settle
 
-  # Mount by the same device paths the config uses - proves the labels line up
+  # Mount by the same device paths the config uses - proves the labels line up.
+  # Data storage isn't needed for the install, so it stays unmounted.
   echo
   info "Mounting under $MNT"
   while IFS=$'\t' read -r mp dev sv; do
@@ -944,13 +1490,32 @@ run_install() {
 }
 
 finish() {
-  local user i
+  local user i snippet snippet_path=/etc/snowcone/storage.nix
   user=$(jq -r '.users[0] // "root"' <<<"$INFO")
+  snippet=$(storage_snippet)
   if ((!DRY_RUN)); then
     mkdir -p "$MNT/var/log"
     cp "$SC_LOG" "$MNT/var/log/snowcone-install.log" 2>/dev/null || true
+    if [[ -n $snippet ]]; then
+      mkdir -p "$MNT/etc/snowcone"
+      printf '%s\n' "$snippet" >"$MNT$snippet_path"
+    fi
+  elif [[ -n $snippet ]]; then
+    snippet_path=/tmp/snowcone-storage.nix
+    printf '%s\n' "$snippet" >"$snippet_path"
   fi
   echo
+  if [[ -n $snippet ]]; then
+    panel "$C_WARN" \
+      "$(gum style --bold "Add your new storage to the config")" \
+      "" \
+      "The data disks you created aren't in $FLAKE#$HOST yet, so they won't" \
+      "be mounted until you add this to the host's hardware.nix and push:" \
+      "" \
+      "$snippet" \
+      "" \
+      "Saved on the new system as $snippet_path"
+  fi
   panel "$C_OK" \
     "$(gum style --bold "$HOST is installed.")" \
     "" \
@@ -964,7 +1529,9 @@ finish() {
   fi
 
   if ((AUTO_REBOOT)); then
-    for ((i = 10; i > 0; i--)); do
+    local wait=10
+    [[ -n $snippet ]] && wait=60 # time to read the snippet
+    for ((i = wait; i > 0; i--)); do
       printf '\rRebooting in %2ds - press any key to cancel ' "$i"
       if read -rsn1 -t1; then
         echo
@@ -1022,7 +1589,8 @@ main() {
     while true; do
       rc=0
       step_summary || rc=$?
-      ((rc == 1)) && { step_disks || { rc=2; break; }; continue; }
+      ((rc == 1)) && { plan_storage; continue; }
+      ((rc == 3)) && { step_disks || { rc=2; break; }; continue; }
       break
     done
     ((rc == 2)) && continue

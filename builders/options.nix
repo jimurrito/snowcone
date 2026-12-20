@@ -9,6 +9,51 @@ let
     types.submodule {
       options = mod;
     };
+  #
+  # Absolute path, no whitespace (not "/" itself)
+  absPath = types.strMatching "/[^[:space:]]+";
+  #
+  # Filesystems a storage device may use. The installer only *creates* btrfs, xfs and zfs;
+  # the rest are for adopting disks that already hold data (e.g. an NTFS drive from a Windows PC).
+  fsTypes = [
+    "btrfs"
+    "xfs"
+    "ext4"
+    "zfs"
+    "ntfs"
+    "exfat"
+  ];
+  #
+  # Optional dedicated device for a storage path; null = a plain folder on whatever disk holds the path
+  mkDevice =
+    what:
+    mkOption {
+      description = ''
+        Dedicated device for ${what}. Leave null to keep it as a plain folder on
+        whichever filesystem already holds the path (e.g. the root disk, or the media disk
+        when the path is under the media path).
+      '';
+      default = null;
+      type = types.nullOr (mkSubmod {
+        fsType = mkOption {
+          description = ''
+            Filesystem on the device. [${concatStringsSep "|" fsTypes}]
+            ntfs and exfat have no Linux ownership/permissions: they are mounted as the built-in
+            user and the `media` group, and are best used to bring existing data over.
+          '';
+          type = types.enum fsTypes;
+        };
+        source = mkOption {
+          description = ''
+            What to mount. A stable device path, e.g. "/dev/disk/by-label/media" or
+            "/dev/disk/by-uuid/...". For zfs a pool or dataset, e.g. "tank" or "tank/media"
+            (mounted by the config, so the dataset should use mountpoint=legacy).
+          '';
+          type = types.str;
+          example = "/dev/disk/by-label/media";
+        };
+      });
+    };
 in
 {
   options.snowcone = {
@@ -62,15 +107,50 @@ in
             };
           };
         };
-        mediaDir = mkOption {
-          type = types.str;
-          default = "/nas";
-          description = "Directory where media data will be stored";
+        #
+        # Required by ZFS. The installer generates one when it creates a pool.
+        hostId = mkOption {
+          description = "networking.hostId: 8 hex characters, unique per machine. Required when any storage uses zfs.";
+          type = types.nullOr (types.strMatching "[0-9a-f]{8}");
+          default = null;
+          example = "8425e349";
         };
-        downloadDir = mkOption {
-          type = types.str;
-          default = "/nas";
-          description = "Directory where download media data will be stored";
+        #
+        # Where media and downloads live. Usually written by the installer.
+        storage = mkOption {
+          description = "Media and download storage";
+          default = { };
+          type = mkSubmod {
+            # NAS data - downloaded media, DVD/Blu-ray backups
+            media = mkOption {
+              description = "Media library storage";
+              default = { };
+              type = mkSubmod {
+                path = mkOption {
+                  description = "Where the media library lives";
+                  type = absPath;
+                  default = "/nas";
+                };
+                device = mkDevice "the media library";
+              };
+            };
+            # Download / torrent cache
+            downloads = mkOption {
+              description = "Download (torrent) cache storage";
+              default = { };
+              type = mkSubmod {
+                path = mkOption {
+                  description = ''
+                    Where in-progress downloads live. With no device, a path under the media path
+                    shares the media disk; xfs on its own disk avoids copy-on-write overhead.
+                  '';
+                  type = absPath;
+                  default = "/nas/downloads";
+                };
+                device = mkDevice "the download cache";
+              };
+            };
+          };
         };
       };
     };

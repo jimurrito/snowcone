@@ -75,6 +75,7 @@ lib.nixosSystem {
       home-manager.nixosModules.home-manager
       agenix.nixosModules.default
       ../components/common.nix
+      ../components/storage.nix
     ]
     gpuModule
     mediaApp
