@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="snowcone — NixOS media servers for the whole family">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1730"/>
+      <stop offset="1" stop-color="#16294f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7ebae4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7ebae4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#bfe0f7"/>
+      <stop offset="1" stop-color="#5277c3"/>
+    </linearGradient>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2c27b"/>
+      <stop offset="1" stop-color="#c98a3f"/>
+    </linearGradient>
+    <clipPath id="coneClip">
+      <path d="M168 214 L332 214 L250 372 Z"/>
+    </clipPath>
+    <clipPath id="card">
+      <rect width="1200" height="400" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1200" height="400" fill="url(#bg)"/>
+
+    <!-- falling snow -->
+    <g fill="#ffffff">
+      <circle cx="80" cy="60" r="2.5" opacity="0.7"/>
+      <circle cx="150" cy="320" r="2" opacity="0.5"/>
+      <circle cx="420" cy="50" r="3" opacity="0.6"/>
+      <circle cx="470" cy="300" r="2" opacity="0.4"/>
+      <circle cx="560" cy="360" r="2.5" opacity="0.5"/>
+      <circle cx="640" cy="40" r="2" opacity="0.6"/>
+      <circle cx="760" cy="350" r="3" opacity="0.4"/>
+      <circle cx="880" cy="70" r="2.5" opacity="0.7"/>
+      <circle cx="980" cy="330" r="2" opacity="0.5"/>
+      <circle cx="1060" cy="110" r="3" opacity="0.6"/>
+      <circle cx="1140" cy="260" r="2" opacity="0.5"/>
+      <circle cx="1110" cy="30" r="2" opacity="0.4"/>
+      <circle cx="40" cy="200" r="2" opacity="0.4"/>
+      <circle cx="380" cy="190" r="2" opacity="0.5"/>
+    </g>
+
+    <!-- glow behind the cone -->
+    <circle cx="250" cy="200" r="190" fill="url(#glow)"/>
+
+    <!-- waffle cone -->
+    <path d="M168 214 L332 214 L250 372 Z" fill="url(#cone)"/>
+    <g clip-path="url(#coneClip)" stroke="#a8702f" stroke-width="3" opacity="0.6">
+      <path d="M140 200 L300 380 M180 200 L340 380 M220 200 L380 380 M100 200 L260 380 M60 200 L220 380"/>
+      <path d="M360 200 L200 380 M320 200 L160 380 M280 200 L120 380 M400 200 L240 380 M440 200 L280 380"/>
+    </g>
+
+    <!-- shaved-ice scoop -->
+    <path d="M156 220
+             C 140 200, 150 172, 172 168
+             C 168 140, 196 120, 220 128
+             C 230 100, 270 100, 280 128
+             C 304 120, 332 140, 328 168
+             C 350 172, 360 200, 344 220
+             C 300 232, 200 232, 156 220 Z"
+          fill="url(#ice)"/>
+    <!-- highlights -->
+    <path d="M196 150 C 204 136, 220 132, 232 136" stroke="#ffffff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.9"/>
+    <circle cx="302" cy="160" r="4" fill="#ffffff" opacity="0.8"/>
+
+    <!-- snowflake on the scoop -->
+    <g transform="translate(250 176)" stroke="#5277c3" stroke-width="4.5" stroke-linecap="round" fill="none">
+      <g id="arm">
+        <path d="M0 0 L0 -30"/>
+        <path d="M0 -18 L-8 -26 M0 -18 L8 -26"/>
+      </g>
+      <use href="#arm" transform="rotate(60)"/>
+      <use href="#arm" transform="rotate(120)"/>
+      <use href="#arm" transform="rotate(180)"/>
+      <use href="#arm" transform="rotate(240)"/>
+      <use href="#arm" transform="rotate(300)"/>
+    </g>
+
+    <!-- wordmark -->
+    <text x="480" y="190" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="104" font-weight="800" fill="#ffffff" letter-spacing="-2">snow<tspan fill="#7ebae4">cone</tspan></text>
+    <text x="484" y="244" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="500" fill="#c9d8ee">NixOS media servers for the whole family</text>
+
+    <!-- chips -->
+    <g font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="600">
+      <rect x="484" y="276" width="124" height="38" rx="19" fill="#ffffff" fill-opacity="0.08" stroke="#7ebae4" stroke-opacity="0.5"/>
+      <text x="546" y="301" text-anchor="middle" fill="#e6eefa">flakes</text>
+      <rect x="622" y="276" width="104" height="38" rx="19" fill="#ffffff" fill-opacity="0.08" stroke="#7ebae4" stroke-opacity="0.5"/>
+      <text x="674" y="301" text-anchor="middle" fill="#e6eefa">plex</text>
+      <rect x="740" y="276" width="134" height="38" rx="19" fill="#ffffff" fill-opacity="0.08" stroke="#7ebae4" stroke-opacity="0.5"/>
+      <text x="807" y="301" text-anchor="middle" fill="#e6eefa">jellyfin</text>
+      <rect x="888" y="276" width="176" height="38" rx="19" fill="#ffffff" fill-opacity="0.08" stroke="#7ebae4" stroke-opacity="0.5"/>
+      <text x="976" y="301" text-anchor="middle" fill="#e6eefa">auto-upgrade</text>
+    </g>
+  </g>
+</svg>
