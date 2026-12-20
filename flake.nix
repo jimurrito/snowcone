@@ -67,7 +67,7 @@
             home-manager.nixosModules.home-manager
             agenix.nixosModules.default
             (nixpkgs + "/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix")
-            ./installer/...
+            #./installer/...
           ];
         };
         #
