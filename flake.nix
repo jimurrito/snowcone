@@ -1,10 +1,12 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    /*
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    */
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware/master";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -60,14 +62,15 @@
       # ~Builds of this repo, for testing~
       nixosConfigurations = {
         #
-        # Barebones ISO installer
+        # Live CD with the interactive snowcone installer
+        # Build: nix build .#nixosConfigurations.livecd.config.system.build.isoImage
         livecd = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
           modules = [
-            home-manager.nixosModules.home-manager
+            #home-manager.nixosModules.home-manager
             agenix.nixosModules.default
             (nixpkgs + "/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix")
-            #./installer/...
+            ./installer
           ];
         };
         #

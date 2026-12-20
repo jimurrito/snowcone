@@ -75,10 +75,12 @@ in
   };
   #
   # Home-manager
+  /*
   home-manager.users = {
     root.home.stateVersion = nixosRelease;
     ${user}.home.stateVersion = nixosRelease;
   };
+  */
   #
   # Installs baseline packages
   environment.systemPackages = with pkgs; [

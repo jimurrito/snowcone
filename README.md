@@ -60,6 +60,16 @@ Then build and switch:
 sudo nixos-rebuild boot --flake .#snowcone
 ```
 
+### Installing on a fresh machine
+
+Build the live CD and boot it on the target machine (UEFI):
+
+```sh
+nix build .#nixosConfigurations.livecd.config.system.build.isoImage
+```
+
+The installer starts automatically on tty1 (`snowcone-install` restarts it). It asks for your `repo#host`, shows that host's settings, lets you pick a disk for each filesystem the config declares (by label: `nixos`, `boot`, `swap`, plus any data disks), and runs `nixos-install` after you type `ERASE` on the summary screen. Use `snowcone-install --dry-run` to walk through it without touching disks.
+
 Upgrading means bumping the lockfile and rebuilding:
 
 ```sh
