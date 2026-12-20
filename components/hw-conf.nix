@@ -1,13 +1,13 @@
 {
-  useSwap ? true,
-  isARM ? false,
-}:
-{
   lib,
   config,
   modulesPath,
+  isARM ? false,
   ...
 }:
+let
+  useSwap = true;
+in
 {
   #
   imports = [
@@ -53,7 +53,7 @@
     };
   };
   # Swap (ram + video memory + 1GB)
-  swapDevices = if useSwap then [ "/dev/disk/by-label/swap" ] else [ ];
+  swapDevices = if useSwap then [ { device = "/dev/disk/by-label/swap"; } ] else [ ];
   #
   # enable nm
   networking.networkmanager.enable = true;

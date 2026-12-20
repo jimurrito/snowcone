@@ -1,9 +1,10 @@
 #
 # uses port [8096]
-{
-  appDataDir ? "/var/lib",
-}:
-{ user, ... }:
+{ settings, ... }:
+let
+  user = settings.system.userName;
+  appDataDir = "/var/lib";
+in
 {
   # ensures group is created
   users.groups.media = { };

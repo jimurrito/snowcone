@@ -2,10 +2,11 @@
   Plex Media Server + Tautulli
   Inbound port [32400,8181]
 */
-{
-  appDataDir ? "/var/lib",
-}:
-{ user, ... }:
+{ settings, ... }:
+let
+  user = settings.system.userName;
+  appDataDir = "/var/lib";
+in
 {
   # ensures group is created
   users.groups.media = { };

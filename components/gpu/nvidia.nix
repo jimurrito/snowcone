@@ -1,9 +1,14 @@
 {
   pkgs,
   config,
+  nixos-hardware,
   ...
 }:
 {
+  imports = [
+    nixos-hardware.nixosModules.common-gpu-nvidia
+  ];
+  #
   #
   # https://github.com/NixOS/nixpkgs/blob/master/doc/languages-frameworks/cuda.section.md#running-docker-or-podman-containers-with-cuda-support-cuda-docker-podman
   #

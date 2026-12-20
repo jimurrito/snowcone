@@ -1,8 +1,8 @@
-{
-  pkgs,
-  ...
-}:
-{
+{ pkgs, nixos-hardware, ... }: {
+  imports = [
+    nixos-hardware.nixosModules.common-gpu-intel
+  ];
+  #
   hardware.enableRedistributableFirmware = true;
   boot.kernelParams = [ "i915.enable_guc=3" ];
   hardware = {

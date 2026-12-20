@@ -18,91 +18,6 @@
         "type": "github"
       }
     },
-    "burenix": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm"
-      },
-      "locked": {
-        "lastModified": 1797383772,
-        "narHash": "sha256-Fzym1ZAdHU2eFwqJPJ/+VwHH70Dnq2Gnp66yyKsINXY=",
-        "ref": "refs/heads/main",
-        "rev": "b04d033d8369ee0744e7a18a26652bc298a38a3f",
-        "revCount": 38,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/burenix"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/burenix"
-      }
-    },
-    "burenix_2": {
-      "inputs": {
-        "nixpkgs": "nixpkgs_2",
-        "test-vm": "test-vm_3"
-      },
-      "locked": {
-        "lastModified": 1797383772,
-        "narHash": "sha256-Fzym1ZAdHU2eFwqJPJ/+VwHH70Dnq2Gnp66yyKsINXY=",
-        "ref": "refs/heads/main",
-        "rev": "b04d033d8369ee0744e7a18a26652bc298a38a3f",
-        "revCount": 38,
-        "type": "git",
-        "url": "https://forgejo.immerhouse.com/jimurrito/burenix"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://forgejo.immerhouse.com/jimurrito/burenix"
-      }
-    },
-    "espresso": {
-      "inputs": {
-        "burenix": "burenix",
-        "home-wiki": "home-wiki",
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "podmanix": "podmanix",
-        "qkqemunix": "qkqemunix",
-        "quietPowershell": "quietPowershell",
-        "sonarr-cleanup": "sonarr-cleanup",
-        "test-vm": "test-vm_9",
-        "wdtfs": "wdtfs"
-      },
-      "locked": {
-        "lastModified": 1797384393,
-        "narHash": "sha256-gvVD2JjuUCW/NT18sIo2pMHR/KAx4ASMZZxBlxKBbJc=",
-        "ref": "refs/heads/main",
-        "rev": "36c6a38073adf69ae2ec1ad97a2e44d426df2c9d",
-        "revCount": 16,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/espresso"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/espresso"
-      }
-    },
-    "flake-compat": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1767039857,
-        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
-        "type": "github"
-      },
-      "original": {
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "type": "github"
-      }
-    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -122,69 +37,6 @@
         "ref": "release-26.11",
         "repo": "home-manager",
         "type": "github"
-      }
-    },
-    "home-manager-legacy": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs-legacy"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796054176,
-        "narHash": "sha256-x/SIRUpSU0EhjeubHPUexVVUCHiPXn2sgLF+W106x8M=",
-        "owner": "nix-community",
-        "repo": "home-manager",
-        "rev": "8427ce843886296bcba163ed3c6ed4368a676362",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "ref": "release-26.05",
-        "repo": "home-manager",
-        "type": "github"
-      }
-    },
-    "home-manager-unstable": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs-unstable"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797372053,
-        "narHash": "sha256-SnH10KmTFiuQ/Tih/PLlodIQgxmX3IPPQ4m3S61WWPA=",
-        "owner": "nix-community",
-        "repo": "home-manager",
-        "rev": "14c7e02fed7854dc7b5deb2c146e0baa529cbc77",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "home-manager",
-        "type": "github"
-      }
-    },
-    "home-wiki": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm_2"
-      },
-      "locked": {
-        "lastModified": 1797383052,
-        "narHash": "sha256-r6NyoctoAy4XfNSmIa1epjJVDBewfm5cT7P07/FRk78=",
-        "ref": "refs/heads/main",
-        "rev": "b73cf964489c167a3ba2a55961b2cdf72f5eb5f7",
-        "revCount": 49,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/home-wiki"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/home-wiki"
       }
     },
     "nixos-hardware": {
@@ -208,27 +60,6 @@
         "type": "github"
       }
     },
-    "nixos-wsl": {
-      "inputs": {
-        "flake-compat": "flake-compat",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797096694,
-        "narHash": "sha256-v1KzB3kZJOVwoT+qkSR74HQUAibiY2IwQQ2b5mkOLv0=",
-        "owner": "nix-community",
-        "repo": "NixOS-WSL",
-        "rev": "6a2ea98aec4075b2f2c255c75727f77fee7783ff",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "NixOS-WSL",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1790340521,
@@ -241,38 +72,6 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixos-26.05",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs-legacy": {
-      "locked": {
-        "lastModified": 1797294582,
-        "narHash": "sha256-wh8Pnx5zmTkWtD1m51O4MbTtpV55y61KSLTyb7VQNjc=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "30b364446a7aa3aeffd1995c318a599063e6d541",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.05",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs-unstable": {
-      "locked": {
-        "lastModified": 1797189117,
-        "narHash": "sha256-vrZ57D6py3H5lm1PIVOoIsn2MKetRMkXCz/YKuyb19A=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -293,286 +92,41 @@
         "type": "github"
       }
     },
-    "nixpkgs_3": {
-      "locked": {
-        "lastModified": 1797243615,
-        "narHash": "sha256-cYyke1a3amlesLdu33moyhg7741pkxk5mSHfta6kYyo=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "58ac2f0e900fb9d4929b18f4e4c5864aeabeb978",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_4": {
-      "locked": {
-        "lastModified": 1797243615,
-        "narHash": "sha256-cYyke1a3amlesLdu33moyhg7741pkxk5mSHfta6kYyo=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "58ac2f0e900fb9d4929b18f4e4c5864aeabeb978",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_5": {
-      "locked": {
-        "lastModified": 1797243615,
-        "narHash": "sha256-cYyke1a3amlesLdu33moyhg7741pkxk5mSHfta6kYyo=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "58ac2f0e900fb9d4929b18f4e4c5864aeabeb978",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_6": {
-      "locked": {
-        "lastModified": 1797243615,
-        "narHash": "sha256-cYyke1a3amlesLdu33moyhg7741pkxk5mSHfta6kYyo=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "58ac2f0e900fb9d4929b18f4e4c5864aeabeb978",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "podmanix": {
-      "inputs": {
-        "burenix": "burenix_2",
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm_4"
-      },
-      "locked": {
-        "lastModified": 1797384274,
-        "narHash": "sha256-4YQ0wHSjPM5v55S+p9SP9RiGHs7EIedcRauP7Qn1J6c=",
-        "ref": "refs/heads/main",
-        "rev": "0e30f051745012f21eda46d619ae5f24a2a69312",
-        "revCount": 19,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/podmanix"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/podmanix"
-      }
-    },
     "qkqemunix": {
       "inputs": {
         "nixpkgs": [
-          "espresso",
           "nixpkgs"
         ],
-        "test-vm": "test-vm_5"
+        "test-vm": "test-vm"
       },
       "locked": {
         "lastModified": 1797383549,
         "narHash": "sha256-6FxZPlXOLch+OderiRfZZHuq1uP7G6ZOCbeHEyTcfC8=",
-        "ref": "refs/heads/main",
+        "owner": "jimurrito",
+        "repo": "qkqemunix",
         "rev": "1e921a57d5ab3a86117026ac5f693a16345fa41c",
-        "revCount": 36,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/qkqemunix"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/qkqemunix"
-      }
-    },
-    "qpwsh": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "sonarr-cleanup",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm_7"
-      },
-      "locked": {
-        "lastModified": 1797382362,
-        "narHash": "sha256-xaIAZ+SeFJ9RVGYSvzlpHbIA2K0tWyRt/hydL+8xkQ8=",
-        "owner": "jimurrito",
-        "repo": "quiet-powershell",
-        "rev": "baebad9df1070dd9548d67e27038a4fa741d2467",
         "type": "github"
       },
       "original": {
         "owner": "jimurrito",
-        "repo": "quiet-powershell",
+        "repo": "qkqemunix",
         "type": "github"
-      }
-    },
-    "qpwsh_2": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "wdtfs",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm_10"
-      },
-      "locked": {
-        "lastModified": 1797382362,
-        "narHash": "sha256-xaIAZ+SeFJ9RVGYSvzlpHbIA2K0tWyRt/hydL+8xkQ8=",
-        "ref": "refs/heads/main",
-        "rev": "baebad9df1070dd9548d67e27038a4fa741d2467",
-        "revCount": 5,
-        "type": "git",
-        "url": "https://forgejo.immerhouse.com/jimurrito/quiet-powershell"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://forgejo.immerhouse.com/jimurrito/quiet-powershell"
-      }
-    },
-    "quietPowershell": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "test-vm": "test-vm_6"
-      },
-      "locked": {
-        "lastModified": 1797382362,
-        "narHash": "sha256-xaIAZ+SeFJ9RVGYSvzlpHbIA2K0tWyRt/hydL+8xkQ8=",
-        "ref": "refs/heads/main",
-        "rev": "baebad9df1070dd9548d67e27038a4fa741d2467",
-        "revCount": 5,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/quiet-powershell"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/quiet-powershell"
       }
     },
     "root": {
       "inputs": {
         "agenix": "agenix",
-        "espresso": "espresso",
         "home-manager": "home-manager",
-        "home-manager-legacy": "home-manager-legacy",
-        "home-manager-unstable": "home-manager-unstable",
         "nixos-hardware": "nixos-hardware",
-        "nixos-wsl": "nixos-wsl",
-        "nixpkgs": "nixpkgs_6",
-        "nixpkgs-legacy": "nixpkgs-legacy",
-        "nixpkgs-unstable": "nixpkgs-unstable",
-        "test-vm": "test-vm_12"
-      }
-    },
-    "sonarr-cleanup": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "qpwsh": "qpwsh",
-        "test-vm": "test-vm_8"
-      },
-      "locked": {
-        "lastModified": 1797382888,
-        "narHash": "sha256-ct8OfDKAXEDJIMcFFfqtx2taMSslZDgBNs78PUOdUd4=",
-        "ref": "refs/heads/main",
-        "rev": "4920355b318d41806ba9b11a12c54f597e518d8c",
-        "revCount": 16,
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/sonarr-cleanup"
-      },
-      "original": {
-        "type": "git",
-        "url": "http://forgejo.immerhouse.com/jimurrito/sonarr-cleanup"
+        "nixpkgs": "nixpkgs_2",
+        "qkqemunix": "qkqemunix",
+        "test-vm": "test-vm_2"
       }
     },
     "test-vm": {
       "inputs": {
         "nixpkgs": [
-          "espresso",
-          "burenix",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_10": {
-      "inputs": {
-        "nixpkgs": "nixpkgs_5"
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_11": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "wdtfs",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_12": {
-      "inputs": {
-        "nixpkgs": [
+          "qkqemunix",
           "nixpkgs"
         ]
       },
@@ -593,8 +147,6 @@
     "test-vm_2": {
       "inputs": {
         "nixpkgs": [
-          "espresso",
-          "home-wiki",
           "nixpkgs"
         ]
       },
@@ -609,175 +161,6 @@
       "original": {
         "owner": "jimurrito",
         "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_3": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "podmanix",
-          "burenix",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_4": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "podmanix",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_5": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "qkqemunix",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_6": {
-      "inputs": {
-        "nixpkgs": "nixpkgs_3"
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_7": {
-      "inputs": {
-        "nixpkgs": "nixpkgs_4"
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_8": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "sonarr-cleanup",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "test-vm_9": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797382130,
-        "narHash": "sha256-mkW1QgIzdzYVqwNEZHGwGu5WsE908rXuQPJ9BFIPR3g=",
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "rev": "644bc3429b3ca123e35ace4f8e926108a7f1b762",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "nixos-test-vm",
-        "type": "github"
-      }
-    },
-    "wdtfs": {
-      "inputs": {
-        "nixpkgs": [
-          "espresso",
-          "nixpkgs"
-        ],
-        "qpwsh": "qpwsh_2",
-        "test-vm": "test-vm_11"
-      },
-      "locked": {
-        "lastModified": 1797382969,
-        "narHash": "sha256-7X6Q+vbiUB5jjV1LDYVau23nBwOanCaECcgjMfnT928=",
-        "owner": "jimurrito",
-        "repo": "whatdoesthefedsay",
-        "rev": "d95af4ac35074fb38a28adca5ee499bd5db21c65",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jimurrito",
-        "repo": "whatdoesthefedsay",
         "type": "github"
       }
     }

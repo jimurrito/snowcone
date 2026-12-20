@@ -1,11 +1,15 @@
 {
-  user ? "user",
-  pwd ? "snowcone",
-  hostName ? "snowcone",
+  config,
+  settings,
+  pkgs,
+  ...
 }:
-{ config, pkgs, ... }:
 let
   nixosRelease = config.system.nixos.release;
+  user = settings.system.userName;
+  pwd = settings.system.userPwd;
+  hostName = settings.system.hostName;
+  autoUpgrade = settings.system.autoUpgrade;
 in
 {
   #
@@ -31,13 +35,25 @@ in
     };
   };
   #
-  # Age
-  # Set path for age key (used by agenix)
+  #  Auto upgrade
+  system.autoUpgrade = {
+    enable = autoUpgrade.enable;
+    dates = "daily";
+    flake = autoUpgrade.repo;
+    fixedRandomDelay = true;
+    allowReboot = autoUpgrade.autoReboot;
+    rebootWindow = {
+      lower = "01:00";
+      upper = "05:00";
+    };
+  };
+  #
+  # Age - Set path for age key (used by agenix)
   age.identityPaths = [ "/home/${user}/.ssh/${hostName}" ];
   #
+  # Allows users to change passwords post deployment
+  users.mutableUsers = true;
   users.users = {
-    # Allows users to change passwords post deployment
-    mutableUsers = true;
     # builtin user
     ${user} = {
       isNormalUser = true;
@@ -45,6 +61,9 @@ in
       extraGroups = [ "wheel" ];
     };
   };
+  #
+  # Set user timezone
+  time.timeZone = settings.system.timeZone;
   #
   # Journal config
   services.journald.settings.Journal = {
