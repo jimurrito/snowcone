@@ -1,13 +1,8 @@
 /*
-  Mediarr Stack [Sonarr,Radarr,Lidarr]
-  Inbound port [8989,7878,8686]
+  Mediarr Stack | Sonarr | Radarr | Lidarr | Seerr | Prowlarr | Flaresolverr |
+  Inbound port  |  8989  |  7878  |  8686  |  5055 |   9696   |     8191     |
 */
 {
-  appDataDir ? "/var/lib",
-  sonarrKeyPath,
-}:
-{
-  config,
   pkgs,
   user,
   ...
@@ -39,7 +34,6 @@ in
       enable = true;
       openFirewall = true;
       group = "media";
-      dataDir = "${appDataDir}/sonarr";
       settings.server = {
         port = 8989;
         bindaddress = "*";
@@ -50,7 +44,6 @@ in
       enable = true;
       openFirewall = true;
       group = "media";
-      dataDir = "${appDataDir}/radarr";
       settings.server = {
         port = 7878;
         bindaddress = "*";
@@ -61,26 +54,30 @@ in
       enable = true;
       openFirewall = true;
       group = "media";
-      dataDir = "${appDataDir}/lidarr";
       settings.server = {
         port = 8686;
         bindaddress = "*";
       };
     };
-    # Sonarr cleaner 
-    sonarr-cleanup = {
+    # Seerr
+    seerr = {
       enable = true;
-      interval = "hourly";
-      keyPath = config.age.secrets.sonarr-key.path;
+      openFirewall = true;
+    };
+    # Indexer
+    prowlarr = {
+      enable = true;
+      openFirewall = true;
+      settings.server = {
+        port = 9696;
+        bindaddress = "*";
+      };
+    };
+    # Cloudflare challenge solver
+    flaresolverr = {
+      enable = true;
+      openFirewall = true;
+      port = 8191;
     };
   };
-  #
-  # Sonarr API key
-  age.secrets.sonarr-key = {
-    file = sonarrKeyPath;
-    owner = "sonarr-cleanup";
-    group = "sonarr-cleanup";
-    mode = "0440"; # rr-
-  };
-  #
 }

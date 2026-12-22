@@ -28,6 +28,14 @@
   apps = {
     # media server
     mediaApp = "both"; # [plex|jellyfin|both]
+    # Torrents, optionally through a split-tunnel WireGuard VPN (only qBittorrent uses it)
+    downloader = {
+      qBittorrent.enable = false;
+      wireGuard = {
+        enable = false;
+        # configFile = ./secrets/wg0.conf.age; # agenix-encrypted wg-quick .conf from your provider
+      };
+    };
     # nginx config
     nginx = {
       enable = false;

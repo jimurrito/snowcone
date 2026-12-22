@@ -6,6 +6,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     agenix.url = "github:ryantm/agenix";
+    vpn-confinement.url = "github:Maroka-chan/VPN-Confinement";
     test-vm = {
       url = "github:jimurrito/nixos-test-vm";
       inputs.nixpkgs.follows = "nixpkgs";

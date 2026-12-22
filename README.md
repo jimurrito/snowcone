@@ -103,7 +103,35 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `sandbox.enable` | bool | `false` | planned |
 | `docker.enable` | bool | `false` | planned |
 
-Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`.
+| `downloader.qBittorrent.enable` | bool | `false` | WebUI on `8080`, saves to `storage.downloads.path` |
+| `downloader.qBittorrent.authBypassSubnets` | list of CIDRs | `[]` | subnets that skip the WebUI login; empty = always log in |
+| `downloader.wireGuard.enable` | bool | `false` | put qBittorrent behind a VPN, see below |
+| `downloader.wireGuard.configFile` | path or `null` | `null` | agenix-encrypted wg-quick `.conf` |
+| `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
+
+Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`.
+
+### VPN
+
+The VPN is a split tunnel. qBittorrent runs in its own network namespace (via [VPN-Confinement](https://github.com/Maroka-chan/VPN-Confinement)), and its only way out is the tunnel. Nothing else on the machine uses the VPN: Plex, Jellyfin, SSH and upgrades go out normally. If the tunnel drops, qBittorrent has no internet at all instead of falling back to your real IP.
+
+Download a WireGuard config from your provider, encrypt it with agenix, and point at it:
+
+```nix
+apps.downloader = {
+  qBittorrent.enable = true;
+  wireGuard = {
+    enable = true;
+    configFile = ./secrets/wg0.conf.age;
+  };
+};
+```
+
+The file needs `Address`, `DNS` and a `[Peer]`. `AllowedIPs = 0.0.0.0/0` is fine: it only applies inside the namespace. `PostUp`, `Table` and the like are ignored. Never use an unencrypted `.conf` here, since it would be copied into the world-readable Nix store.
+
+Rebuilding doesn't reload a changed config. After swapping the file, run `systemctl restart snowvpn-tunnel` (new server or key) or `systemctl reload snowvpn` (new address or DNS).
+
+`torrentingPort` only accepts incoming peers if your provider forwards that port to you. Mullvad doesn't; Proton does over NAT-PMP.
 
 ### Storage
 

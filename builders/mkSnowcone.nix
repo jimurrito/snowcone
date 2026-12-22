@@ -62,6 +62,15 @@ let
       docker = ../components/virt/docker.nix;
     }
   );
+  #
+  # Downloader: qBittorrent, optionally confined to a WireGuard namespace
+  downloader = cfg.apps.downloader;
+  downloaderModules =
+    lib.optional downloader.qBittorrent.enable ../components/apps/qbittorrent.nix
+    ++ lib.optionals downloader.wireGuard.enable [
+      inputs.vpn-confinement.nixosModules.default
+      ../components/apps/wireguard.nix
+    ];
 in
 lib.nixosSystem {
   inherit system;
@@ -78,6 +87,7 @@ lib.nixosSystem {
     gpuModule
     mediaApp
     appModules
+    downloaderModules
     extraModules
   ];
 }

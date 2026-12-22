@@ -168,6 +168,75 @@ in
           default = "both";
           description = "Media server to be used on the snowcone server";
         };
+        trackers = mkEnableOption "Sonarr/Radarr/Lidarr/Prowlarr/Seerr";
+        downloader = mkOption {
+          description = "qBittorent & Wireguard config";
+          type = mkSubmod {
+            qBittorrent = mkOption {
+              description = "qBittorrent configurations";
+              type = mkSubmod {
+                enable = mkEnableOption "qBittorrent";
+                webUIPassword_PBKDF2 = mkOption {
+                  description = "Password for the webUI. Username is the same as login. Uses PBKDF2 formated hash. Defaults to 'snowcone'.";
+                  type = types.str;
+                  default = "iRMneB+acEDOgM6wkT8S0w==:R+aAwHXg3erqPvYKj1hL7RQbb7v6qCz47quFqJNKAbNyQvg9WZVOi7TBMelONTCmFV3L+LPsC/0IU7g++TS4mw==";
+                };
+                authBypassSubnets = mkOption {
+                  description = ''
+                    Subnets that can use the WebUI without logging in, e.g. [ "192.168.1.0/24" ].
+                    Empty (the default) means everyone has to log in.
+                  '';
+                  type = types.listOf types.str;
+                  default = [ ];
+                };
+                torrentingPort = mkOption {
+                  description = "Port that will be used for torrenting. Not WebUI.";
+                  type = types.int;
+                  default = 57386;
+                };
+                activeDownloads = mkOption {
+                  description = "How many torrents can download at once. Defaults to 4. Set as -1 to remove the limit.";
+                  type = types.int;
+                  default = 4;
+                };
+                seedRatio = mkOption {
+                  description = "Global seed ratio for torrents. Only cowards use < 2. Defaults to 2.";
+                  type = types.int;
+                  default = 2;
+                };
+              };
+            };
+            wireGuard = mkOption {
+              description = ''
+                WireGuard VPN for qBittorrent, split tunnel. qBittorrent runs in its own
+                network namespace whose only route out is the tunnel. Nothing else on the
+                machine uses the VPN, and qBittorrent has no internet if the tunnel is down.
+              '';
+              type = mkSubmod {
+                enable = mkEnableOption "the WireGuard VPN for qBittorrent";
+                configFile = mkOption {
+                  description = ''
+                    agenix-encrypted wg-quick .conf from your VPN provider, e.g.
+                    `./secrets/wg0.conf.age`. Must contain Address, DNS and a [Peer].
+                    AllowedIPs only applies inside the namespace; PostUp, Table etc. are ignored.
+                    Never point this at a plain .conf: it would be copied into the Nix store.
+                  '';
+                  type = types.nullOr types.path;
+                  default = null;
+                };
+                allowedIngress = mkOption {
+                  description = "Subnets allowed to reach the qBittorrent WebUI (port 8080 on this machine). Defaults to the private ranges.";
+                  type = types.listOf types.str;
+                  default = [
+                    "10.0.0.0/8"
+                    "172.16.0.0/12"
+                    "192.168.0.0/16"
+                  ];
+                };
+              };
+            };
+          };
+        };
         nginx = mkOption {
           description = "Nginix config";
           type = mkSubmod {

@@ -53,12 +53,16 @@ in
   #
   # Allows users to change passwords post deployment
   users.mutableUsers = true;
+  users.groups.media = { };
   users.users = {
     # builtin user
     ${user} = {
       isNormalUser = true;
       password = pwd;
-      extraGroups = [ "wheel" ];
+      extraGroups = [
+        "wheel"
+        "media"
+      ];
     };
   };
   #
@@ -73,14 +77,6 @@ in
     MaxRetentionSec = "1month";
     SyncIntervalSec = "5m";
   };
-  #
-  # Home-manager
-  /*
-  home-manager.users = {
-    root.home.stateVersion = nixosRelease;
-    ${user}.home.stateVersion = nixosRelease;
-  };
-  */
   #
   # Installs baseline packages
   environment.systemPackages = with pkgs; [
