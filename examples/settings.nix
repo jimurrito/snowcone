@@ -32,7 +32,13 @@
     trackers = false; # Sonarr/Radarr/Lidarr/Seerr/Prowlarr/Flaresolverr
     # Torrents, optionally through a split-tunnel WireGuard VPN (only qBittorrent uses it)
     downloader = {
-      qBittorrent.enable = false;
+      qBittorrent = {
+        enable = false;
+        # authBypassSubnets = [ "192.168.1.0/24" ]; # skip the WebUI login from these
+        # torrentingPort = 57386;
+        # activeDownloads = 4; # -1 = no limit
+        # seedRatio = 2;
+      };
       wireGuard = {
         enable = false;
         # configFile = ./secrets/wg0.conf.age; # agenix-encrypted wg-quick .conf from your provider

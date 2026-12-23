@@ -17,7 +17,7 @@ NixOS config for low-maintenance home media servers. All the logic lives in this
 }
 ```
 
-Snowcone turns that into a full system: GPU drivers (via [nixos-hardware](https://github.com/NixOS/nixos-hardware)), Plex and/or Jellyfin, storage mounts, and optional daily auto-upgrades from the machine's own flake. Settings are checked against a schema ([`builders/options.nix`](builders/options.nix)), so a typo fails the build instead of quietly doing the wrong thing. [agenix](https://github.com/ryantm/agenix) and [home-manager](https://github.com/nix-community/home-manager) are included.
+Snowcone turns that into a full system: GPU drivers (via [nixos-hardware](https://github.com/NixOS/nixos-hardware)), Plex and/or Jellyfin, storage mounts, SSH, and optional daily auto-upgrades from the machine's own flake. It can also run the *arr stack and qBittorrent, with qBittorrent alone behind a WireGuard VPN. Settings are checked against a schema ([`builders/options.nix`](builders/options.nix)), so a typo fails the build instead of quietly doing the wrong thing. Secrets are handled by [agenix](https://github.com/ryantm/agenix).
 
 Still a work in progress. Targets NixOS 26.11 on x86_64; aarch64 is experimental.
 
@@ -94,7 +94,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `storage.downloads.path` | path | `"/nas/downloads"` | |
 | `storage.downloads.device` | device or `null` | `null` | see Storage |
 
-`userPwd` ends up in plain text in the Nix store, readable by anyone on the machine. Treat it as a first-boot password and change it with `passwd` (users are mutable).
+`userPwd` ends up in plain text in the Nix store, readable by anyone on the machine. Treat it as a first-boot password and change it with `passwd` (users are mutable). Until `ssh.authorizedKeys` is set it also works for SSH, so with the default `snowcone` password anyone on your network can log in. Set keys or change it soon after install.
 
 ### `apps`
 
@@ -107,9 +107,12 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `nfs.enable` | bool | `false` | in progress |
 | `sandbox.enable` | bool | `false` | planned |
 | `docker.enable` | bool | `false` | planned |
-
 | `downloader.qBittorrent.enable` | bool | `false` | WebUI on `8080`, saves to `storage.downloads.path` |
+| `downloader.qBittorrent.webUIPassword_PBKDF2` | string | hash of `"snowcone"` | WebUI password as a PBKDF2 hash; the username is `userName` |
 | `downloader.qBittorrent.authBypassSubnets` | list of CIDRs | `[]` | subnets that skip the WebUI login; empty = always log in |
+| `downloader.qBittorrent.torrentingPort` | int | `57386` | peer port, not the WebUI |
+| `downloader.qBittorrent.activeDownloads` | int | `4` | `-1` for no limit |
+| `downloader.qBittorrent.seedRatio` | int | `2` | stop seeding at this ratio |
 | `downloader.wireGuard.enable` | bool | `false` | put qBittorrent behind a VPN, see below |
 | `downloader.wireGuard.configFile` | path or `null` | `null` | agenix-encrypted wg-quick `.conf` |
 | `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
@@ -132,11 +135,23 @@ apps.downloader = {
 };
 ```
 
+The WebUI is still at `<machine>:8080`, forwarded into the namespace, for clients in `allowedIngress` (the private ranges by default).
+
 The file needs `Address`, `DNS` and a `[Peer]`. `AllowedIPs = 0.0.0.0/0` is fine: it only applies inside the namespace. `PostUp`, `Table` and the like are ignored. Never use an unencrypted `.conf` here, since it would be copied into the world-readable Nix store.
 
 Rebuilding doesn't reload a changed config. After swapping the file, run `systemctl restart snowvpn-tunnel` (new server or key) or `systemctl reload snowvpn` (new address or DNS).
 
 `torrentingPort` only accepts incoming peers if your provider forwards that port to you. Mullvad doesn't; Proton does over NAT-PMP.
+
+### Secrets
+
+Snowcone machines decrypt agenix secrets with the private key at `/home/<userName>/.ssh/<hostName>`. The live CD installer can create it (see above). For a machine set up by hand, make it yourself and add the public key to that host's recipients in `secrets.nix`:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "user@living-room" -f /home/user/.ssh/living-room
+```
+
+Back the key up, or plan to re-key (`agenix -r`) with a new one if the machine is ever rebuilt.
 
 ### Storage
 

@@ -2,7 +2,8 @@
   system = {
     hostName = "snowcone";
     userName = "user"; # Defaults to "user"
-    userPwd = "snowcone"; # Initial password for user
+    userPwd = "snowcone"; # Initial password for user; change it with `passwd` after first boot
+    # ssh.authorizedKeys = [ "ssh-ed25519 AAAA... you@laptop" ]; # turns off SSH password login
     gpu = "none"; # [nvidia|amd|intel|none]; defaults to none
     timeZone = "America/Los_Angeles"; # Ex: [America/Chicago]
     # hostId = "8425e349"; # 8 hex chars, unique per machine; required for zfs (the installer generates one)
@@ -28,6 +29,18 @@
   apps = {
     # media server
     mediaApp = "both"; # [plex|jellyfin|both]
+    trackers = false; # Sonarr/Radarr/Lidarr/Seerr/Prowlarr/Flaresolverr
+    # Torrents, optionally through a split-tunnel WireGuard VPN (only qBittorrent uses it)
+    downloader = {
+      qBittorrent = {
+        enable = false;
+        # authBypassSubnets = [ "192.168.1.0/24" ]; # skip the WebUI login from these
+      };
+      wireGuard = {
+        enable = false;
+        # configFile = ./secrets/wg0.conf.age; # agenix-encrypted wg-quick .conf from your provider
+      };
+    };
     # nginx config
     nginx = {
       enable = false;
