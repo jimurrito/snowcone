@@ -51,6 +51,7 @@
       # homepage = true; # links page on the bare domain / IP
       # sites = { homeassistant = "http://127.0.0.1:8123"; }; # extra sites
       # externalEndpoints = [ "jellyfin.home.example.com" ]; # reachable from the internet
+      # hardening = { loginRate = "10r/m"; fail2ban = true; }; # on by default for externalEndpoints
       # acme = {
       #   email = "you@example.com";
       #   dnsProvider = "cloudflare"; # wildcard cert, HTTPS everywhere

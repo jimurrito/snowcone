@@ -67,20 +67,83 @@ let
   isExternal = name: elem (fqdn name) nginxCfg.externalEndpoints;
   hasTLS = name: wildcard || isExternal name;
   #
+  # Private/loopback ranges: "the LAN" for lanOnly, and never banned by fail2ban
+  privateRanges = [
+    "127.0.0.0/8"
+    "10.0.0.0/8"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "169.254.0.0/16"
+    "::1"
+    "fc00::/7"
+    "fe80::/10"
+  ];
+  #
   # Drop (no response) anything from outside the LAN
   lanOnly = ''
     if ($snowcone_lan = 0) { return 444; }
+  '';
+  #
+  # --- Hardening (externalEndpoints only) ---
+  hardenCfg = nginxCfg.hardening;
+  harden = name: hardenCfg.enable && isExternal name;
+  useFail2ban = hardenCfg.enable && hardenCfg.fail2ban && nginxCfg.externalEndpoints != [ ];
+  #
+  # Login URLs of the built-in apps (case-insensitive regexes). Plex logs in through plex.tv.
+  loginPaths = {
+    jellyfin = "^/users/(authenticate|forgotpassword)";
+    seerr = "^/api/v1/auth/(local|plex|jellyfin)";
+    sonarr = "^/login";
+    radarr = "^/login";
+    lidarr = "^/login";
+    prowlarr = "^/login";
+    tautulli = "^/auth/signin";
+    qbit = "^/api/v2/auth/login";
+    adguard = "^/control/login";
+  };
+  # Only for built-ins the user hasn't replaced: their upstream has no path, which a regex location needs
+  loginPath =
+    name: if builtinSites ? ${name} && !(nginxCfg.sites ? ${name}) then loginPaths.${name} or null else null;
+  #
+  # What scanners look for and none of these apps serve: dotfiles (.env, .git), PHP/ASP/CGI, WordPress...
+  # (/.well-known/acme-challenge/ is a `^~` location, so it wins over these)
+  junkLocations = {
+    "~ (^|/)\\.(?!well-known/)".return = "444";
+    "~* (\\.(php\\d?|aspx?|jsp|cgi)$|^/(cgi-bin|wp-|phpmyadmin|vendor/phpunit|hnap1|boaform))".return =
+      "444";
+  };
+  #
+  # No includeSubDomains: with HTTP-01 the LAN-only sites are plain HTTP
+  securityHeaders = ''
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Referrer-Policy;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "same-origin" always;
   '';
   #
   mkSite =
     name: upstream:
     nameValuePair (fqdn name) (
       {
-        locations."/" = {
-          proxyPass = upstream;
-          proxyWebsockets = true;
+        locations = {
+          "/" = {
+            proxyPass = upstream;
+            proxyWebsockets = true;
+          };
+        }
+        // optionalAttrs (harden name) junkLocations
+        // optionalAttrs (harden name && loginPath name != null) {
+          "~* ${loginPath name}" = {
+            proxyPass = upstream;
+            extraConfig = "limit_req zone=snowcone_login burst=5 nodelay;";
+          };
         };
-        extraConfig = lib.optionalString (!isExternal name) lanOnly;
+        extraConfig =
+          lib.optionalString (!isExternal name) lanOnly + lib.optionalString (harden name) securityHeaders;
       }
       // optionalAttrs wildcard {
         forceSSL = true;
@@ -181,19 +244,16 @@ in
     recommendedGzipSettings = true;
     recommendedOptimisation = true;
     clientMaxBodySize = "100m";
-    # 1 = private/loopback address, used by `lanOnly`
+    # $snowcone_lan: 1 = private/loopback address, used by `lanOnly`.
+    # snowcone_login: per-IP rate limit for the hardened login URLs.
+    # access_log made explicit: fail2ban reads it.
     appendHttpConfig = ''
       geo $snowcone_lan {
         default 0;
-        127.0.0.0/8 1;
-        10.0.0.0/8 1;
-        172.16.0.0/12 1;
-        192.168.0.0/16 1;
-        169.254.0.0/16 1;
-        ::1 1;
-        fc00::/7 1;
-        fe80::/10 1;
-      }
+      ${concatMapStrings (range: "  ${range} 1;\n") privateRanges}}
+      limit_req_zone $binary_remote_addr zone=snowcone_login:10m rate=${hardenCfg.loginRate};
+      limit_req_status 429;
+      access_log /var/log/nginx/access.log combined;
     '';
     virtualHosts = {
       "_default" = defaultSite;
@@ -205,6 +265,32 @@ in
     80
     443
   ];
+  #
+  # Ban internet clients that keep getting dropped (444: probing URLs, LAN-only sites, by IP)
+  # or keep hitting the login rate limit (429). Private ranges are never banned.
+  services.fail2ban = lib.mkIf useFail2ban {
+    enable = true;
+    ignoreIP = privateRanges;
+    bantime = "1h";
+    bantime-increment = {
+      enable = true;
+      multipliers = "1 2 4 8 16 32 64 128"; # 1h, 2h, 4h ... ~5 days
+    };
+    jails.snowcone-nginx = {
+      # combined log format; fail2ban cuts the timestamp out, leaving `[]`
+      filter.Definition = {
+        failregex = ''^<HOST> \S+ \S+ \[\] "[^"]*" (444|429) '';
+        ignoreregex = "";
+      };
+      settings = {
+        logpath = "/var/log/nginx/access.log";
+        backend = "auto";
+        banaction = "%(banaction_allports)s";
+        maxretry = 3;
+        findtime = "10m";
+      };
+    };
+  };
   #
   # ACME (Let's Encrypt)
   security.acme = {

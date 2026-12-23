@@ -474,6 +474,38 @@ in
               default = [ ];
               example = [ "jellyfin.home.example.com" ];
             };
+            hardening = mkOption {
+              description = ''
+                Extra protection for externalEndpoints (LAN-only sites are left alone): login rate
+                limits, security headers, scanner paths dropped, and fail2ban bans for clients that
+                keep probing.
+              '';
+              default = { };
+              type = mkSubmod {
+                enable = mkOption {
+                  description = "Harden the externalEndpoints sites.";
+                  type = types.bool;
+                  default = true;
+                };
+                loginRate = mkOption {
+                  description = ''
+                    Login attempts allowed per client IP, as an nginx rate ("10r/m" = 10 a minute),
+                    on the built-in apps' login URLs. A burst of 5 more is allowed; past that: HTTP 429.
+                  '';
+                  type = types.strMatching "[0-9]+r/[sm]";
+                  default = "10r/m";
+                };
+                fail2ban = mkOption {
+                  description = ''
+                    Ban (at the firewall, every port) internet clients that hit dropped URLs or the
+                    login rate limit 3 times in 10 minutes. 1 hour, doubling for repeat offenders.
+                    Private ranges are never banned. Also turns on fail2ban's SSH jail.
+                  '';
+                  type = types.bool;
+                  default = true;
+                };
+              };
+            };
             acme = mkOption {
               description = ''
                 Let's Encrypt certificates (bring-your-own certs are not supported).

@@ -17,7 +17,7 @@ NixOS config for low-maintenance home media servers. All the logic lives in this
 }
 ```
 
-Snowcone turns that into a full system: GPU drivers (via [nixos-hardware](https://github.com/NixOS/nixos-hardware)), Plex and/or Jellyfin, storage mounts, SSH, and optional daily auto-upgrades from the machine's own flake. It can also run the *arr stack and qBittorrent, with qBittorrent alone behind a WireGuard VPN. Settings are checked against a schema ([`builders/options.nix`](builders/options.nix)), so a typo fails the build instead of quietly doing the wrong thing. Secrets are handled by [agenix](https://github.com/ryantm/agenix).
+Snowcone turns that into a full system: GPU drivers (via [nixos-hardware](https://github.com/NixOS/nixos-hardware)), Plex and/or Jellyfin, storage mounts, SSH, and optional daily auto-upgrades from the machine's own flake. It can also run the *arr stack and qBittorrent (with qBittorrent alone behind a WireGuard VPN), an nginx reverse proxy that gives every app its own name with Let's Encrypt certificates, AdGuard Home, SMB and NFS shares, and Docker. Settings are checked against a schema ([`builders/options.nix`](builders/options.nix)), so a typo fails the build instead of quietly doing the wrong thing. Secrets are handled by [agenix](https://github.com/ryantm/agenix).
 
 Still a work in progress. Targets NixOS 26.11 on x86_64; aarch64 is experimental.
 
@@ -206,7 +206,7 @@ apps.nginx = {
 };
 ```
 
-Point `*.home.example.com` and `home.example.com` at this machine in your DNS. With AdGuard on, that's a DNS rewrite in its web UI (Filters → DNS rewrites). The bare domain, the machine's IP and any unknown name get a page linking to every site (`homepage = false` drops those requests instead).
+Point `*.home.example.com` and `home.example.com` at this machine's LAN IP in your DNS. With AdGuard on, that's a DNS rewrite in its web UI (Filters → DNS rewrites). On the LAN, the bare domain, the machine's IP and any unknown name get a page linking to every site (`homepage = false` drops those requests instead). From the internet they're always dropped.
 
 Built-in sites, when their app is enabled: `sonarr`, `radarr`, `lidarr`, `seerr`, `prowlarr`, `qbit`, `plex`, `tautulli`, `jellyfin`, `adguard`. Add your own with `sites`, as name = upstream URL. Reusing a built-in name replaces it:
 
@@ -217,16 +217,22 @@ apps.nginx.sites = {
 };
 ```
 
-Everything is LAN-only. Requests from outside the private ranges have their connection closed with no response. To open a site to the internet, list its full name in `externalEndpoints`, and forward ports 80 and 443 to this machine on your router. Only do this for apps with their own login (Jellyfin, Plex, Seerr); the *arrs and qBittorrent shouldn't be on the internet.
+Everything is LAN-only. Requests from outside the private ranges have their connection closed with no response. To open a site to the internet, list its full name in `externalEndpoints`, forward ports 80 and 443 to this machine on your router, and give the name a public DNS record pointing at your home's public IP. Only do this for apps with their own login (Jellyfin, Plex, Seerr); the *arrs and qBittorrent shouldn't be on the internet.
 
 ```nix
 apps.nginx.externalEndpoints = [ "jellyfin.home.example.com" ];
 ```
 
+LAN-only works by the client's address, so the router has to pass internet clients' real addresses through. Most do. Some (often ISP-supplied routers in "NAT loopback" or "DMZ" modes) rewrite forwarded traffic to come from the router's own LAN address, and then every internet request looks local. Check once after forwarding: from a phone on mobile data, open a LAN-only site. It should fail to load; `/var/log/nginx/access.log` should show your mobile IP, not `192.168.x.1`.
+
+qBittorrent's `authBypassSubnets` doesn't apply through `qbit.<domainName>`: qBittorrent sees nginx's address, not the client's, so it always asks for a login there.
+
 Certificates come from Let's Encrypt. There are two ways:
 
-- **DNS-01 (recommended).** Set `acme.dnsProvider` and `acme.credentialsFile`, and one wildcard certificate covers every site: all of them are HTTPS, LAN ones included, with no ports forwarded. Needs a domain at a DNS provider [lego supports](https://go-acme.github.io/lego/dns/) with an API token.
+- **DNS-01 (recommended).** Set `acme.dnsProvider` and `acme.credentialsFile`, and one wildcard certificate covers every site: all of them are HTTPS, LAN ones included, and getting it needs no ports forwarded. Needs a domain at a DNS provider [lego supports](https://go-acme.github.io/lego/dns/) with an API token.
 - **HTTP-01.** Leave `dnsProvider` unset. Only `externalEndpoints` get certificates, which needs ports 80 and 443 forwarded. LAN-only sites stay plain HTTP.
+
+DNS-01 also keeps your site names private. Every certificate is published in public Certificate Transparency logs, and scanners watch them: a certificate for `jellyfin.home.example.com` gets probed minutes after it's issued. A wildcard only shows `*.home.example.com`.
 
 ```nix
 apps.nginx.acme = {
@@ -238,12 +244,34 @@ apps.nginx.acme = {
 
 The credentials file is an environment file with the variables lego wants for your provider (listed on its page for the provider), encrypted with agenix like the WireGuard config.
 
+#### Hardening
+
+On by default for `externalEndpoints` (LAN-only sites are untouched):
+
+- **Login rate limit.** The login URLs of the built-in apps allow `loginRate` attempts per IP (10 a minute, plus a burst of 5); past that, HTTP 429. Only the login URLs: Jellyfin and Plex make dozens of requests per page, so the rest of the site isn't limited. Plex logs in through plex.tv, and your own `sites` don't have a known login URL, so neither gets one.
+- **Security headers.** HSTS (browsers won't fall back to plain HTTP), `nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: same-origin`.
+- **Scanner paths dropped.** Dotfiles (`/.env`, `/.git/`), `.php`/`.asp`/`.cgi`, `/wp-*`, `/phpmyadmin` and similar get no response. None of these apps serve them.
+- **fail2ban.** An internet client that gets dropped (scanner paths, LAN-only sites, requests by IP) or hits the login limit 3 times in 10 minutes is banned at the firewall on every port for 1 hour, doubling each repeat (up to ~5 days). Private ranges are never banned. This also turns on fail2ban's SSH jail. `sudo fail2ban-client status snowcone-nginx` lists the bans; `sudo fail2ban-client unban <ip>` lifts one.
+
+```nix
+apps.nginx.hardening = {
+  # enable = false;     # all of the above off
+  # loginRate = "5r/m"; # stricter
+  # fail2ban = false;   # keep the rest, no bans
+};
+```
+
+No web application firewall (ModSecurity) is included: it mostly protects PHP-style apps and trips over the Jellyfin and Plex APIs. Safest of all is exposing nothing and reaching home over WireGuard or Tailscale, if everyone using the server can run a VPN client.
+
 | Option | Type | Default | |
 |---|---|---|---|
 | `domainName` | domain or `null` | `null` | required |
 | `homepage` | bool | `true` | links page on the bare domain / IP |
 | `sites` | attrs of URLs | `{}` | extra sites, `<name>.<domainName>` |
 | `externalEndpoints` | list of full names | `[]` | sites reachable from the internet |
+| `hardening.enable` | bool | `true` | rate limit, headers, scanner paths for `externalEndpoints` |
+| `hardening.loginRate` | nginx rate | `"10r/m"` | login attempts per IP, e.g. `"5r/m"`, `"1r/s"` |
+| `hardening.fail2ban` | bool | `true` | ban repeat offenders at the firewall |
 | `acme.email` | string or `null` | `null` | Let's Encrypt contact |
 | `acme.dnsProvider` | lego provider or `null` | `null` | set for a wildcard cert over DNS-01 |
 | `acme.credentialsFile` | path or `null` | `null` | agenix env file, required with `dnsProvider` |
@@ -283,6 +311,25 @@ ssh-keygen -t ed25519 -N "" -C "user@living-room" -f /home/user/.ssh/living-room
 ```
 
 Back the key up, or plan to re-key (`agenix -r`) with a new one if the machine is ever rebuilt.
+
+Adding a secret, e.g. the nginx DNS-01 credentials: list it in `secrets/secrets.nix` with the hosts that may read it, create it with `agenix -e`, and point the setting at the `.age` file.
+
+```nix
+# secrets/secrets.nix
+let
+  living-room = "ssh-ed25519 AAAA..."; # /home/user/.ssh/living-room.pub
+in
+{
+  "acme-dns.age".publicKeys = [ living-room ];
+  "wg0.conf.age".publicKeys = [ living-room ];
+}
+```
+
+```sh
+cd secrets && agenix -e acme-dns.age   # opens $EDITOR; type CF_DNS_API_TOKEN=... and save
+```
+
+Then `apps.nginx.acme.credentialsFile = ./secrets/acme-dns.age;`. Only the encrypted file goes in git.
 
 ### Storage
 
