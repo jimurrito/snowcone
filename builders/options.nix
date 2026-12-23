@@ -198,6 +198,15 @@ in
           type = types.str;
           default = "snowcone";
         };
+        trackersPublicIndexers = mkOption {
+          description = ''
+            Add every public en-US torrent indexer Prowlarr has (except XXX-only ones), tagged
+            "flaresolverr" so FlareSolverr handles Cloudflare challenges. Each is added once:
+            indexers deleted in Prowlarr stay deleted. Needs `trackers`.
+          '';
+          type = types.bool;
+          default = true;
+        };
         downloader = mkOption {
           description = "qBittorent & Wireguard config";
           type = mkSubmod {

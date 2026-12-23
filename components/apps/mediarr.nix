@@ -72,21 +72,26 @@ let
           null;
     }
   );
-  presets = pkgs.writeShellApplication {
-    name = "mediarr-presets";
-    runtimeInputs = with pkgs; [
-      curl
-      jq
-      gnused
-      coreutils
-    ];
-    text = builtins.readFile ./mediarr-presets.sh;
-    # SC2016: $vars in single quotes are jq's. SC2329: functions are called through `step`.
-    excludeShellChecks = [
-      "SC2016"
-      "SC2329"
-    ];
-  };
+  # Both scripts share the helpers in mediarr-lib.sh
+  mkScript =
+    name: file:
+    pkgs.writeShellApplication {
+      inherit name;
+      runtimeInputs = with pkgs; [
+        curl
+        jq
+        gnused
+        coreutils
+      ];
+      text = builtins.readFile ./mediarr-lib.sh + "\n" + builtins.readFile file;
+      # SC2016: $vars in single quotes are jq's. SC2329: functions are called indirectly (`step`), or unused by one of the scripts.
+      excludeShellChecks = [
+        "SC2016"
+        "SC2329"
+      ];
+    };
+  presets = mkScript "mediarr-presets" ./mediarr-presets.sh;
+  publicIndexers = mkScript "prowlarr-indexers" ./prowlarr-indexers.sh;
   appUnits = map (a: "${a}.service") [
     "sonarr"
     "radarr"
@@ -118,6 +123,32 @@ in
         TimeoutStartSec = "10min";
         Restart = "on-failure";
         RestartSec = "1min";
+      };
+    };
+    #
+    # Every public en-US torrent indexer Prowlarr knows (minus XXX-only), tagged for FlareSolverr.
+    # Each is added once, so ones deleted in Prowlarr stay deleted.
+    prowlarr-indexers = lib.mkIf settings.apps.trackersPublicIndexers {
+      description = "Add Prowlarr's public en-US torrent indexers, behind FlareSolverr";
+      wants = [
+        "prowlarr.service"
+        "flaresolverr.service"
+      ];
+      # After the presets: they set up the FlareSolverr proxy and the apps the indexers sync to
+      after = [
+        "prowlarr.service"
+        "flaresolverr.service"
+        "mediarr-presets.service"
+      ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${lib.getExe publicIndexers} ${presetsConfig}";
+        StateDirectory = "prowlarr-indexers"; # definitions already added
+        TimeoutStartSec = "1h"; # each indexer is tested as it is added, several minutes on the first run
+        Restart = "on-failure";
+        RestartSec = "5min";
       };
     };
   };

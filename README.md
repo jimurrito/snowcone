@@ -103,6 +103,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
 | `trackersPassword` | string | `"snowcone"` | first login for Sonarr, Radarr, Lidarr and Prowlarr; the username is `userName`. Only set while an app has no login, so change it in each app afterwards (it's in the Nix store) |
+| `trackersPublicIndexers` | bool | `true` | add every public en-US torrent indexer Prowlarr knows (except XXX-only ones) to Prowlarr, tagged `flaresolverr`, see Trackers |
 | `nginx.enable` | bool | `false` | reverse proxy, `<app>.<domainName>` for each enabled app, see below |
 | `smb.enable` | bool | `false` | Windows file sharing, shows up under Network in Explorer |
 | `smb.shares` | list of shares | `[]` | each is `{ name; path; access; guest; allowed; }`, see below |
@@ -139,6 +140,8 @@ With `trackers` on, the `mediarr-presets` service wires the apps together at boo
 - Library folders: Sonarr `<media>/tv`, Radarr `<media>/movies`, Lidarr `<media>/music` (created as `userName:media`). Point Plex/Jellyfin libraries at the same folders.
 - qBittorrent as the download client in Sonarr, Radarr, Lidarr and Prowlarr, when `downloader.qBittorrent.enable` (through the VPN namespace when WireGuard is on).
 - Prowlarr: Sonarr, Radarr and Lidarr as applications, so indexers you add in Prowlarr show up in all three; FlareSolverr as an indexer proxy. It's only used by indexers with the `flaresolverr` tag, so give that tag to indexers behind Cloudflare.
+
+With `trackersPublicIndexers` on (the default), the `prowlarr-indexers` service then adds every public torrent indexer Prowlarr has a definition for whose language is en-US, skipping ones whose categories are all XXX. Each gets the `flaresolverr` tag, so FlareSolverr steps in when a site is behind Cloudflare, and Prowlarr syncs them to Sonarr/Radarr/Lidarr by category. Indexers that need setup before they can work (generic RSS feeds with no URL, local services, I2P/Tor sites) are left out. Prowlarr tests each site as it is added and refuses ones it can't reach (down, rate limited, Cloudflare not solved); those are logged (`journalctl -u prowlarr-indexers`) and retried on the next boots, up to 3 runs; after that they are left alone (delete a site's line in `/var/lib/prowlarr-indexers/refused` to try it again). Each definition is added once (list in `/var/lib/prowlarr-indexers/added`), so indexers you delete in Prowlarr stay deleted, while new definitions from Prowlarr updates are picked up. The first run adds about 40 indexers and takes several minutes.
 
 It only adds what's missing and never changes or removes anything, so edits you make in the apps stick. To redo a preset, delete it in the app and run `systemctl restart mediarr-presets`. If `webUIPassword` doesn't match the WebUI password, the trackers' failed logins can get qBittorrent to ban the host's address, which nginx shares.
 
