@@ -103,7 +103,8 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
 | `nginx.enable` | bool | `false` | planned |
-| `smb.enable` | bool | `false` | in progress |
+| `smb.enable` | bool | `false` | Windows file sharing, shows up under Network in Explorer |
+| `smb.shares` | list of shares | `[]` | each is `{ name; path; access; guest; allowed; }`, see below |
 | `nfs.enable` | bool | `false` | NFSv4 server on TCP `2049` |
 | `nfs.shares` | list of shares | `[]` | each is `{ path; allowed; access; }`, see below |
 | `sandbox.enable` | bool | `false` | planned |
@@ -145,6 +146,34 @@ apps.nfs = {
 | `access` | `rw` \| `ro` | `"ro"` | |
 
 Only NFSv4 is served, so mount with `mount -t nfs4 snowcone:/nas/media /mnt/media`. NFS trusts the client's user IDs: files written over an `rw` share belong to the client user's UID, so keep UIDs (or groups) the same across machines. Root on a client is treated as `nobody`.
+
+### SMB
+
+Windows file sharing. The server shows up under **Network** in Windows Explorer, and `\\snowcone` works by name.
+
+```nix
+apps.smb = {
+  enable = true;
+  shares = [
+    { name = "Media"; path = "/nas/media"; guest = true; } # anyone on the LAN can read
+    { name = "Backup"; path = "/nas/backup"; access = "rw"; allowed = [ "192.168.1.0/24" ]; }
+  ];
+};
+```
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `name` | letters, digits, `_ . -` | required | `\\snowcone\<name>` |
+| `path` | path | required | created if missing |
+| `access` | `rw` \| `ro` | `"ro"` | whether the built-in user can write |
+| `guest` | bool | `false` | read without logging in; guests can never write |
+| `allowed` | list of IPs / CIDRs / hostnames | private ranges | |
+
+Log in as `userName`. The SMB password is separate from the Linux one: it starts as `userPwd`, and you change it with `smbpasswd` (rebuilds won't reset it). New files are group `media`, so Plex, Jellyfin and the trackers can use them.
+
+Recent Windows (11 24H2 Pro, and Enterprise/Education since Windows 10) blocks guest access by default, so a `guest` share may refuse to open there. Logging in as `userName` always works.
+
+Ports: TCP `139`/`445`, UDP `137`/`138`, and TCP `5357` + UDP `3702` for discovery.
 
 ### VPN
 
@@ -308,6 +337,6 @@ VM files go in `.vm/`. `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `V
 
 ## Todo
 
-- Finish the nginx, SMB, NFS and sandbox VM components
+- Finish the nginx and sandbox VM components
 - Hardware support for aarch64 boards
 - Have the installer commit the generated settings to your repo instead of printing them

@@ -48,9 +48,13 @@
     nginx = {
       enable = false;
     };
-    # SMB config
+    # SMB config (Windows file sharing, shows up under Network in Explorer)
     smb = {
       enable = false;
+      shares = [
+        # { name = "Media"; path = "/nas/media"; access = "ro"; guest = true; }
+        # { name = "Backup"; path = "/nas/backup"; access = "rw"; allowed = [ "192.168.1.0/24" ]; }
+      ];
     };
     # NFS config (NFSv4, TCP 2049)
     nfs = {

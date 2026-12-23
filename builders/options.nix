@@ -337,6 +337,63 @@ in
             };
           };
         };
+        smb = mkOption {
+          description = ''
+            SMB (Windows file sharing) server, visible under Network in Windows Explorer.
+            Log in as the built-in user; the SMB password starts as userPwd (change it with `smbpasswd`).
+          '';
+          default = { };
+          type = mkSubmod {
+            enable = mkEnableOption "smb";
+            shares = mkOption {
+              description = "Folders to share. Missing folders are created at startup.";
+              default = [ ];
+              example = [
+                {
+                  name = "Media";
+                  path = "/nas/media";
+                  access = "ro";
+                  guest = true;
+                }
+              ];
+              type = types.listOf (mkSubmod {
+                name = mkOption {
+                  description = ''Share name, as seen from Windows (\\snowcone\<name>)'';
+                  type = types.strMatching "[A-Za-z0-9_.-]+";
+                };
+                path = mkOption {
+                  description = "Folder to share";
+                  type = absPath;
+                };
+                access = mkOption {
+                  description = "Whether the built-in user can write, or only read. [rw|ro]";
+                  type = types.enum [
+                    "rw"
+                    "ro"
+                  ];
+                  default = "ro";
+                };
+                guest = mkOption {
+                  description = ''
+                    Let anyone on an allowed network read the share without logging in.
+                    Guests can never write. Recent Windows versions block guest access by default.
+                  '';
+                  type = types.bool;
+                  default = false;
+                };
+                allowed = mkOption {
+                  description = "Clients allowed to connect: IPs, CIDRs or hostnames. Defaults to the private ranges.";
+                  type = types.nonEmptyListOf (types.strMatching "[^[:space:],]+");
+                  default = [
+                    "10.0.0.0/8"
+                    "172.16.0.0/12"
+                    "192.168.0.0/16"
+                  ];
+                };
+              });
+            };
+          };
+        };
         #
         #  WIP! below here
         # 
@@ -344,12 +401,6 @@ in
           description = "Nginix config";
           type = mkSubmod {
             enable = mkEnableOption "Nginx";
-          };
-        };
-        smb = mkOption {
-          description = "smb config";
-          type = mkSubmod {
-            enable = mkEnableOption "smb";
           };
         };
         sandbox = mkOption {
