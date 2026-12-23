@@ -135,7 +135,7 @@ Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`, AdGua
 
 With `trackers` on, the `mediarr-presets` service wires the apps together at boot, through their APIs:
 
-- A first login (forms, username `userName`, password `trackersPassword`) in Sonarr, Radarr, Lidarr and Prowlarr, while an app has none. Without one they show an "Authentication Required" pop-up.
+- A first login (forms, username `userName`, password `trackersPassword`) in Sonarr, Radarr, Lidarr and Prowlarr. Done once per app (markers in `/var/lib/mediarr-presets`), and only if the app has no login or just the one Sonarr creates on first start (`sonarr`, with a random password printed in its log). Without one, Radarr/Lidarr/Prowlarr show an "Authentication Required" pop-up.
 - Library folders: Sonarr `<media>/tv`, Radarr `<media>/movies`, Lidarr `<media>/music` (created as `userName:media`). Point Plex/Jellyfin libraries at the same folders.
 - qBittorrent as the download client in Sonarr, Radarr, Lidarr and Prowlarr, when `downloader.qBittorrent.enable` (through the VPN namespace when WireGuard is on).
 - Prowlarr: Sonarr, Radarr and Lidarr as applications, so indexers you add in Prowlarr show up in all three; FlareSolverr as an indexer proxy. It's only used by indexers with the `flaresolverr` tag, so give that tag to indexers behind Cloudflare.

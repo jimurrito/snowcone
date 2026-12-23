@@ -12,6 +12,8 @@
 # Payloads are built from each app's own /schema templates, so field lists aren't hard-coded.
 
 CONF=$1
+STATE=${STATE_DIRECTORY:-/var/lib/mediarr-presets} # systemd's StateDirectory
+mkdir -p "$STATE"
 declare -A URL KEY VER
 failed=0
 
@@ -88,21 +90,32 @@ rootfolder() {
 }
 
 # Without a login these apps show an "Authentication Required" setup pop-up on every page
+# Done once per app (marker in the state directory), so a login changed later is never touched.
 login() {
-  local app=$1 ep=/config/host host
+  local app=$1
+  local ep=/config/host host user done=$STATE/$app.login
+  if [[ -e $done ]]; then
+    log "$app: login was handled before, leaving it alone"
+    return 0
+  fi
   # Sonarr's API v5 moved these settings to /settings/general (same fields)
   host=$(api "$app" GET "$ep" 2>/dev/null) || {
     ep=/settings/general
     host=$(api "$app" GET "$ep")
   }
-  if [[ -n $(jq -r '.username // ""' <<<"$host") ]]; then
-    log "$app: login already set up"
+  # Empty, or the account Sonarr 5+ creates on first start: '<app>' with a random password
+  # that's only printed in its log. Any other username was set by someone: keep it.
+  user=$(jq -r '.username // ""' <<<"$host")
+  if [[ -n $user && $user != "$app" ]]; then
+    log "$app: already has a login ($user), leaving it alone"
+    touch "$done"
     return 0
   fi
   jq --argjson l "$(jq '.login' "$CONF")" \
     '.username = $l.username | .password = $l.password | .passwordConfirmation = $l.password
      | .authenticationMethod = "forms" | .authenticationRequired = "enabled"' <<<"$host" |
     api "$app" PUT "$ep/$(jq -r .id <<<"$host")" --data-binary @- -o /dev/null
+  touch "$done"
   log "$app: login set up for $(jq -r '.login.username' "$CONF")"
 }
 

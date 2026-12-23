@@ -114,6 +114,7 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${lib.getExe presets} ${presetsConfig}";
+        StateDirectory = "mediarr-presets"; # which apps' logins were already handled
         TimeoutStartSec = "10min";
         Restart = "on-failure";
         RestartSec = "1min";
