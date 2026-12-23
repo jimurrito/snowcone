@@ -4,6 +4,7 @@
     userName = "user"; # Defaults to "user"
     userPwd = "snowcone"; # Initial password for user
     # ssh.authorizedKeys = [ "ssh-ed25519 AAAA... you@laptop" ]; # turns off SSH password login
+    # splash.enable = false; # hide the login splash (users can also `touch ~/.hushlogin`)
     gpu = "none"; # [nvidia|amd|intel|none]; defaults to none
     timeZone = "America/Los_Angeles"; # Ex: [America/Chicago]
     # hostId = "8425e349"; # 8 hex chars, unique per machine; required for zfs (the installer generates one)

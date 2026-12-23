@@ -86,6 +86,7 @@ lib.nixosSystem {
     [
       agenix.nixosModules.default
       ../components/common.nix
+      ../components/shell.nix
       ../components/storage.nix
     ]
     gpuModule

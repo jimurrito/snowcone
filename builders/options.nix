@@ -96,6 +96,20 @@ in
             };
           };
         };
+        splash = mkOption {
+          description = "Login splash screen (logo, CPU/RAM/disk usage, update commands)";
+          default = { };
+          type = mkSubmod {
+            enable = mkOption {
+              type = types.bool;
+              default = true;
+              description = ''
+                Show the splash on interactive logins (console and SSH). Each user can also
+                hide it for themselves with `touch ~/.hushlogin`. Run `snowcone-splash` to see it any time.
+              '';
+            };
+          };
+        };
         gpu = mkOption {
           type = types.enum [
             "nvidia"

@@ -72,6 +72,13 @@ sudo nixos-rebuild boot --flake .#snowcone
 
 I'd use `boot` over `switch` on machines other people use, so changes land on the next reboot instead of in the middle of a movie.
 
+On the machine itself, two commands rebuild from `autoUpgrade.repo` (re-fetched each time) using [nh](https://github.com/nix-community/nh):
+
+- `nixos-stage`: build, and boot into it on the next reboot (`nh os boot`)
+- `nixos-refresh`: build and switch to it now (`nh os switch`)
+
+Extra arguments go to nh, e.g. `nixos-refresh --ask`. Both are listed on the login splash; run `snowcone-splash` to show it again.
+
 ## Settings
 
 ### `system`
@@ -83,10 +90,11 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `userPwd` | string | `"snowcone"` | initial password, see below |
 | `ssh.enable` | bool | `true` | SSH server; only the built-in user can log in, never root |
 | `ssh.authorizedKeys` | list of strings | `[]` | public keys for the built-in user; once set, SSH password login is off |
+| `splash.enable` | bool | `true` | login splash with logo, CPU/RAM/disk usage and the update commands; users can hide it with `touch ~/.hushlogin` |
 | `gpu` | `nvidia` \| `amd` \| `intel` \| `none` | `"none"` | |
 | `timeZone` | string | `"America/Los_Angeles"` | |
 | `autoUpgrade.enable` | bool | `false` | rebuild daily |
-| `autoUpgrade.repo` | string | `"github:/jimurrito/snowcone#custom_x86_64"` | flake to upgrade from |
+| `autoUpgrade.repo` | string | `"github:/jimurrito/snowcone#custom_x86_64"` | flake to upgrade from; also used by `nixos-refresh` and `nixos-stage` |
 | `autoUpgrade.autoReboot` | bool | `false` | reboot into upgrades between 01:00 and 05:00 |
 | `hostId` | 8 hex chars or `null` | `null` | needed for ZFS; the installer makes one, or use [`scripts/gen-hostid.sh`](scripts/gen-hostid.sh) |
 | `storage.media.path` | path | `"/nas"` | |
