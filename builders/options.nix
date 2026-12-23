@@ -257,33 +257,6 @@ in
             };
           };
         };
-        #
-        #  WIP! below here
-        # 
-        nginx = mkOption {
-          description = "Nginix config";
-          type = mkSubmod {
-            enable = mkEnableOption "Nginx";
-          };
-        };
-        smb = mkOption {
-          description = "smb config";
-          type = mkSubmod {
-            enable = mkEnableOption "smb";
-          };
-        };
-        nfs = mkOption {
-          description = "nfs config";
-          type = mkSubmod {
-            enable = mkEnableOption "nfs";
-          };
-        };
-        sandbox = mkOption {
-          description = "sandbox vm config";
-          type = mkSubmod {
-            enable = mkEnableOption "sandbox vm";
-          };
-        };
         docker = mkOption {
           description = "Docker daemon + CLI. The built-in user is added to the docker group.";
           default = { };
@@ -321,6 +294,68 @@ in
               default = [ ];
               example = [ "192.168.1.10:5000" ];
             };
+          };
+        };
+        nfs = mkOption {
+          description = "NFSv4 server (TCP 2049)";
+          default = { };
+          type = mkSubmod {
+            enable = mkEnableOption "nfs";
+            shares = mkOption {
+              description = "Folders to export over NFS. Missing folders are created at startup.";
+              default = [ ];
+              example = [
+                {
+                  path = "/nas/media";
+                  allowed = [ "192.168.1.0/24" ];
+                  access = "ro";
+                }
+              ];
+              type = types.listOf (mkSubmod {
+                path = mkOption {
+                  description = "Folder to share";
+                  type = absPath;
+                };
+                allowed = mkOption {
+                  description = "Clients allowed to mount: IPs, CIDRs or hostnames. Defaults to the private ranges.";
+                  type = types.nonEmptyListOf (types.strMatching "[^[:space:]()]+");
+                  default = [
+                    "10.0.0.0/8"
+                    "172.16.0.0/12"
+                    "192.168.0.0/16"
+                  ];
+                };
+                access = mkOption {
+                  description = "Read-write or read-only. [rw|ro]";
+                  type = types.enum [
+                    "rw"
+                    "ro"
+                  ];
+                  default = "ro";
+                };
+              });
+            };
+          };
+        };
+        #
+        #  WIP! below here
+        # 
+        nginx = mkOption {
+          description = "Nginix config";
+          type = mkSubmod {
+            enable = mkEnableOption "Nginx";
+          };
+        };
+        smb = mkOption {
+          description = "smb config";
+          type = mkSubmod {
+            enable = mkEnableOption "smb";
+          };
+        };
+        sandbox = mkOption {
+          description = "sandbox vm config";
+          type = mkSubmod {
+            enable = mkEnableOption "sandbox vm";
           };
         };
       };

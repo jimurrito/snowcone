@@ -49,9 +49,13 @@
     smb = {
       enable = false;
     };
-    # NFS config
+    # NFS config (NFSv4, TCP 2049)
     nfs = {
       enable = false;
+      shares = [
+        # { path = "/nas/media"; allowed = [ "192.168.1.0/24" ]; access = "ro"; }
+        # { path = "/nas/backup"; allowed = [ "192.168.1.20" ]; access = "rw"; }
+      ];
     };
     # Sandbox VM (qkqemu?)
     sandbox = {

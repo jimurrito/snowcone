@@ -1,50 +1,39 @@
-{
-  pkgs,
-  lib,
-  ...
-}:
-with lib;
+#
+# NFSv4 server, exports from `settings.apps.nfs.shares`.
+#
+# Only NFSv4 is served, so the firewall needs TCP 2049 and nothing else.
+# Clients mount with e.g. `mount -t nfs4 snowcone:/nas/media /mnt/media`.
+#
+# NOTE: NFS trusts the client's user IDs. Files written over an `rw` share are owned by the
+# client user's UID, so match UIDs (or groups) between machines. Root on the client is
+# mapped to `nobody` (root_squash).
+#
+{ lib, settings, ... }:
 let
+  nfsCfg = settings.apps.nfs;
   #
-  # makes filesystem bind
-  mkFSBind = mnt: dev: {
-    ${mnt} = {
-      device = dev;
-      fsType = "none";
-      options = [ "bind" ];
+  # "/nas/media" 192.168.1.0/24(ro,sync,no_subtree_check) 10.0.0.5(ro,sync,no_subtree_check)
+  mkExport =
+    share:
+    let
+      opts = "${share.access},sync,no_subtree_check";
+    in
+    ''"${share.path}" ''
+    + lib.concatMapStringsSep " " (client: "${client}(${opts})") share.allowed;
+in
+{
+  services.nfs = {
+    server = {
+      enable = true;
+      createMountPoints = true;
+      exports = lib.concatMapStringsSep "\n" mkExport nfsCfg.shares + "\n";
+    };
+    # v4 only: no rpcbind/mountd ports to open
+    settings.nfsd = {
+      vers3 = false;
+      vers4 = true;
     };
   };
   #
-  # NFS Mounts
-  mkNFSMounts = [
-    "/nfs/iso *(ro,sync,no_subtree_check)"
-    "/nfs/media *(ro,sync,no_subtree_check)"
-    "/nfs/backup/router 10.1.1.1(rw,sync,no_subtree_check)"
-    "/nfs/backup/luna 10.4.18.3(rw,sync,no_subtree_check)"
-  ];
-in
-{
-  #
-  # NFS Server config
-  services.nfs.server = {
-    enable = true;
-    createMountPoints = true;
-    exports = join "\n" mkNFSMounts;
-  };
-  #
-  # Firewall ports
   networking.firewall.allowedTCPPorts = [ 2049 ];
-  #
-  #  NFS maps
-  fileSystems =
-    mkFSBind "/nfs/backup" "/disks/raid/backup"
-    // mkFSBind "/nfs/media" "/disks/raid/media"
-    // mkFSBind "/nfs/iso" "/disks/raid/storage/iso";
-  #
-  # Ensures mounts are set on rebuild
-  system.activationScripts.nfs-exportfs.text = ''
-    mount -a
-    ${getExe' pkgs.nfs-utils "exportfs"} -av
-  '';
-  #
 }

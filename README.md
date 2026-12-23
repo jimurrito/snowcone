@@ -104,7 +104,8 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
 | `nginx.enable` | bool | `false` | planned |
 | `smb.enable` | bool | `false` | in progress |
-| `nfs.enable` | bool | `false` | in progress |
+| `nfs.enable` | bool | `false` | NFSv4 server on TCP `2049` |
+| `nfs.shares` | list of shares | `[]` | each is `{ path; allowed; access; }`, see below |
 | `sandbox.enable` | bool | `false` | planned |
 | `docker.enable` | bool | `false` | Docker daemon + CLI; adds `userName` to the `docker` group (root-equivalent). Nvidia GPUs are exposed via CDI when `gpu = "nvidia"` |
 | `docker.autoPrune.enable` | bool | `true` | scheduled `docker system prune`: removes stopped containers, unused networks, untagged images and build cache; volumes and tagged images are kept |
@@ -122,6 +123,28 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
 
 Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`.
+
+### NFS
+
+Each share is a folder, who can mount it, and whether they can write:
+
+```nix
+apps.nfs = {
+  enable = true;
+  shares = [
+    { path = "/nas/media"; access = "ro"; } # allowed defaults to the private ranges
+    { path = "/nas/backup"; allowed = [ "192.168.1.20" ]; access = "rw"; }
+  ];
+};
+```
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `path` | path | required | created if missing |
+| `allowed` | list of IPs / CIDRs / hostnames | private ranges | |
+| `access` | `rw` \| `ro` | `"ro"` | |
+
+Only NFSv4 is served, so mount with `mount -t nfs4 snowcone:/nas/media /mnt/media`. NFS trusts the client's user IDs: files written over an `rw` share belong to the client user's UID, so keep UIDs (or groups) the same across machines. Root on a client is treated as `nobody`.
 
 ### VPN
 
