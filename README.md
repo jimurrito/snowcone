@@ -100,7 +100,8 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 
 | Option | Type | Default | |
 |---|---|---|---|
-| `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
+| `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex. Jellyfin is set up automatically; Plex (and Seerr with Plex) needs manual setup, see [Plex and Seerr](#plex-and-seerr-manual-setup) |
+| `jellyfinPassword` | string | `"snowcone"` | Jellyfin admin password (username `userName`), set by its first-run setup; also signs Seerr in to Jellyfin. Only used while Jellyfin has no admin, so change it in Jellyfin afterwards (it's in the Nix store) |
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
 | `trackersPassword` | string | `"snowcone"` | first login for Sonarr, Radarr, Lidarr and Prowlarr; the username is `userName`. Only set while an app has no login, so change it in each app afterwards (it's in the Nix store) |
 | `trackersPublicIndexers` | bool | `true` | add every public en-US torrent indexer Prowlarr knows (except XXX-only ones) to Prowlarr, tagged `flaresolverr`, see Trackers |
@@ -140,10 +141,34 @@ With `trackers` on, the `mediarr-presets` service wires the apps together at boo
 - Library folders: Sonarr `<media>/tv`, Radarr `<media>/movies`, Lidarr `<media>/music` (created as `userName:media`). Point Plex/Jellyfin libraries at the same folders.
 - qBittorrent as the download client in Sonarr, Radarr, Lidarr and Prowlarr, when `downloader.qBittorrent.enable` (through the VPN namespace when WireGuard is on).
 - Prowlarr: Sonarr, Radarr and Lidarr as applications, so indexers you add in Prowlarr show up in all three; FlareSolverr as an indexer proxy. It's only used by indexers with the `flaresolverr` tag, so give that tag to indexers behind Cloudflare.
+- Seerr: Radarr and Sonarr as its request servers (the `HD-1080p` profile and the library folders above, as the defaults), so approved requests go straight to them. Written into its `settings.json` with Seerr briefly stopped, since its API only works once it has been set up. Only done while Seerr has no Radarr (or Sonarr) server.
+- Seerr's setup, when Jellyfin is on: it signs in to Seerr with the Jellyfin admin (`userName` / `jellyfinPassword`), which makes that account Seerr's admin and Jellyfin its media server, turns on the Movies and Shows libraries, and finishes setup. Log in to Seerr with your Jellyfin account. Only while Seerr has never been set up. With Plex, Seerr needs manual setup: see [Plex and Seerr](#plex-and-seerr-manual-setup).
 
 With `trackersPublicIndexers` on (the default), the `prowlarr-indexers` service then adds every public torrent indexer Prowlarr has a definition for whose language is en-US, skipping ones whose categories are all XXX. Each gets the `flaresolverr` tag, so FlareSolverr steps in when a site is behind Cloudflare, and Prowlarr syncs them to Sonarr/Radarr/Lidarr by category. Indexers that need setup before they can work (generic RSS feeds with no URL, local services, I2P/Tor sites) are left out. Prowlarr tests each site as it is added and refuses ones it can't reach (down, rate limited, Cloudflare not solved); those are logged (`journalctl -u prowlarr-indexers`) and retried on the next boots, up to 3 runs; after that they are left alone (delete a site's line in `/var/lib/prowlarr-indexers/refused` to try it again). Each definition is added once (list in `/var/lib/prowlarr-indexers/added`), so indexers you delete in Prowlarr stay deleted, while new definitions from Prowlarr updates are picked up. The first run adds about 40 indexers and takes several minutes.
 
 It only adds what's missing and never changes or removes anything, so edits you make in the apps stick. To redo a preset, delete it in the app and run `systemctl restart mediarr-presets`. If `webUIPassword` doesn't match the WebUI password, the trackers' failed logins can get qBittorrent to ban the host's address, which nginx shares.
+
+#### Plex and Seerr: manual setup
+
+Snowcone can't set up Plex, or Seerr with Plex, for you. Plex accounts live at plex.tv, not on your server: claiming a Plex server and signing in to Seerr with Plex both go through a plex.tv sign-in in your browser (with your Plex password and any two-factor code), and there's no local admin account a boot service could create. Jellyfin keeps its accounts on the server, which is why it's fully automatic.
+
+With `mediaApp = "plex"`, do this once after the first boot:
+
+1. Open Plex at `http://<server>:32400/web`, sign in with your Plex account and claim the server. Add libraries for `<media>/movies` (Movies) and `<media>/tv` (TV Shows), plus `<media>/music` if you use Lidarr.
+2. Open Seerr at `http://<server>:5055` and choose **Sign in with Plex**. Your Plex account becomes Seerr's admin.
+3. Pick your server, sync the libraries and turn on Movies and TV Shows.
+4. In the services step, Radarr and Sonarr are already there (added by `mediarr-presets`): finish the wizard.
+
+With `mediaApp = "both"`, Seerr is set up with Jellyfin automatically. Seerr works with one media server at a time, so Plex can't be added to it alongside Jellyfin; Plex itself still needs step 1.
+
+### Jellyfin
+
+With Jellyfin on (`mediaApp = "jellyfin"` or `"both"`), the `jellyfin-presets` service sets it up at boot, through its API:
+
+- The first-run wizard: server name `hostName`, English (US), and an admin account, username `userName`, password `jellyfinPassword`. Only while the wizard hasn't been done, so a password changed in Jellyfin sticks.
+- Libraries: Movies `<media>/movies`, Shows `<media>/tv`, Music `<media>/music`, the same folders Radarr, Sonarr and Lidarr fill. Each is added only if no library uses that folder yet.
+
+It only adds what's missing and never changes or removes anything. To redo a library, delete it in Jellyfin and run `systemctl restart jellyfin-presets`.
 
 ### NFS
 

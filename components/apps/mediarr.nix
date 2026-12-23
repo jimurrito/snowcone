@@ -18,11 +18,12 @@ let
   user = settings.system.userName;
   mediaPath = settings.system.storage.media.path;
   downloader = settings.apps.downloader;
-  # Library folders, one per app
+  # Library folders (shared with Jellyfin)
+  folders = import ../libraryFolders.nix mediaPath;
   rootFolders = {
-    sonarr = "${mediaPath}/tv";
-    radarr = "${mediaPath}/movies";
-    lidarr = "${mediaPath}/music";
+    sonarr = folders.tv;
+    radarr = folders.movies;
+    lidarr = folders.music;
   };
   #
   # What mediarr-presets.sh sets up (see that file)
@@ -31,11 +32,13 @@ let
     builtins.toJSON {
       apps = {
         sonarr = {
+          port = config.services.sonarr.settings.server.port;
           url = local config.services.sonarr.settings.server.port;
           configXml = "${config.services.sonarr.dataDir}/config.xml";
           rootFolder = rootFolders.sonarr;
         };
         radarr = {
+          port = config.services.radarr.settings.server.port;
           url = local config.services.radarr.settings.server.port;
           configXml = "${config.services.radarr.dataDir}/config.xml";
           rootFolder = rootFolders.radarr;
@@ -51,6 +54,19 @@ let
         };
       };
       flaresolverr = "${local config.services.flaresolverr.port}/";
+      # Seerr keeps its Radarr/Sonarr servers in here; only written while Seerr is stopped
+      seerrSettings = "${lib.removeSuffix "/" config.services.seerr.configDir}/settings.json";
+      seerrUrl = local config.services.seerr.port;
+      # With Jellyfin on, Seerr is set up by signing in to it with the Jellyfin admin
+      jellyfin =
+        if config.services.jellyfin.enable then
+          {
+            port = 8096;
+            username = user;
+            password = settings.apps.jellyfinPassword;
+          }
+        else
+          null;
       login = {
         username = user;
         password = settings.apps.trackersPassword;
@@ -60,10 +76,7 @@ let
           {
             # With the VPN, qBittorrent lives in a network namespace: reach it on its namespace address
             host =
-              if downloader.wireGuard.enable then
-                config.vpnNamespaces.snowvpn.namespaceAddress
-              else
-                "127.0.0.1";
+              if downloader.wireGuard.enable then config.vpnNamespaces.snowvpn.namespaceAddress else "127.0.0.1";
             port = config.services.qbittorrent.webuiPort;
             username = user;
             password = downloader.qBittorrent.webUIPassword;
@@ -82,6 +95,7 @@ let
         jq
         gnused
         coreutils
+        systemd # mediarr-presets stops Seerr to edit its settings
       ];
       text = builtins.readFile ./mediarr-lib.sh + "\n" + builtins.readFile file;
       # SC2016: $vars in single quotes are jq's. SC2329: functions are called indirectly (`step`), or unused by one of the scripts.
@@ -98,6 +112,7 @@ let
     "lidarr"
     "prowlarr"
     "flaresolverr"
+    "seerr"
   ];
 in
 {
@@ -108,12 +123,16 @@ in
     sonarr.path = pathpkgs;
     radarr.path = pathpkgs;
     #
-    # Library folders, qBittorrent, FlareSolverr and Prowlarr's app sync, through the apps' APIs.
+    # Library folders, qBittorrent, FlareSolverr, Prowlarr's app sync and Seerr's Radarr/Sonarr.
     # Adds only what's missing; re-runs on every boot and whenever the presets change.
     mediarr-presets = {
-      description = "Preset Sonarr/Radarr/Lidarr/Prowlarr: library folders, qBittorrent, FlareSolverr, indexer sync";
+      description = "Preset Sonarr/Radarr/Lidarr/Prowlarr/Seerr: library folders, qBittorrent, FlareSolverr, indexer sync, request servers";
       wants = appUnits;
-      after = appUnits ++ lib.optional downloader.qBittorrent.enable "qbittorrent.service";
+      # jellyfin-presets: Seerr signs in with the Jellyfin admin it creates, and finds its libraries
+      after =
+        appUnits
+        ++ lib.optional downloader.qBittorrent.enable "qbittorrent.service"
+        ++ lib.optional config.services.jellyfin.enable "jellyfin-presets.service";
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         Type = "oneshot";
@@ -155,7 +174,17 @@ in
   environment.systemPackages = pathpkgs;
   #
   # Library folders (the media path itself comes from storage.nix)
-  systemd.tmpfiles.rules = map (p: "d ${p} 2775 ${user} media - -") (lib.attrValues rootFolders);
+  # (jellyfin.nix creates the same ones, identically)
+  systemd.tmpfiles.settings."10-media-libraries" = lib.mapAttrs' (
+    _: p:
+    lib.nameValuePair p {
+      d = {
+        mode = "2775";
+        inherit user;
+        group = "media";
+      };
+    }
+  ) folders;
   #
   #
   services = {

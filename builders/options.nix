@@ -186,7 +186,21 @@ in
             "none"
           ];
           default = "both";
-          description = "Media server to be used on the snowcone server";
+          description = ''
+            Media server to be used on the snowcone server. Jellyfin (and Seerr with it) is set
+            up automatically. Plex, and Seerr with Plex, need manual setup in the browser: both
+            sign in through plex.tv, so there's no local account to provision.
+          '';
+        };
+        jellyfinPassword = mkOption {
+          description = ''
+            Password for Jellyfin's admin account (the username is `userName`), set by its
+            first-run setup. Also signs Seerr in to Jellyfin when the trackers are on. Only used
+            while Jellyfin has no admin yet, so changing it in Jellyfin sticks.
+            Stored in plain text in the Nix store: change it in Jellyfin after the first login.
+          '';
+          type = types.str;
+          default = "snowcone";
         };
         trackers = mkEnableOption "Sonarr/Radarr/Lidarr/Prowlarr/Seerr";
         trackersPassword = mkOption {

@@ -29,6 +29,7 @@
   apps = {
     # media server
     mediaApp = "both"; # [plex|jellyfin|both]
+    # jellyfinPassword = "snowcone"; # Jellyfin admin (username = userName), also signs Seerr in; change it in Jellyfin
     trackers = false; # Sonarr/Radarr/Lidarr/Seerr/Prowlarr/Flaresolverr
     # trackersPassword = "snowcone"; # first Sonarr/Radarr/Lidarr/Prowlarr login (username = userName); change it in each app
     # trackersPublicIndexers = true; # add all public en-US (non-XXX) torrent indexers to Prowlarr, tagged flaresolverr

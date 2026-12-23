@@ -8,6 +8,7 @@
 # qBittorrent as download client.
 # Prowlarr: qBittorrent, FlareSolverr as an indexer proxy (used by indexers tagged
 # "flaresolverr"), and Sonarr/Radarr/Lidarr as applications, so indexers sync to them.
+# Seerr: Radarr and Sonarr as request servers (in its settings file, see seerr() below).
 #
 # Payloads are built from each app's own /schema templates, so field lists aren't hard-coded.
 
@@ -102,6 +103,101 @@ flaresolverr() {
     --arg url "$(jq -r '.flaresolverr' "$CONF")" --argjson tag "$tag"
 }
 
+# A Seerr server entry for Radarr or Sonarr: the "HD-1080p" profile (else the first one) and
+# the library folder, as the default (non-4K) server.
+seerr_entry() {
+  local app=$1 profile
+  profile=$(api "$app" GET /qualityprofile |
+    jq -ec 'first(.[] | select(.name == "HD-1080p")) // .[0] | {id, name}')
+  jq -n --arg name "${app^}" --argjson port "$(jq --arg a "$app" '.apps[$a].port' "$CONF")" \
+    --arg key "${KEY[$app]}" --argjson p "$profile" \
+    --arg dir "$(jq -r --arg a "$app" '.apps[$a].rootFolder' "$CONF")" '
+    {id: 0, name: $name, hostname: "127.0.0.1", port: $port, apiKey: $key, useSsl: false,
+     baseUrl: "", activeProfileId: $p.id, activeProfileName: $p.name, activeDirectory: $dir,
+     is4k: false, isDefault: true, externalUrl: "", syncEnabled: true, preventSearch: false,
+     tagRequests: false, tags: []}'
+}
+
+# Seerr: Radarr and Sonarr as its request servers. Its API needs an admin, which only exists
+# after its setup wizard (a Plex/Jellyfin sign-in), so they're written into its settings file
+# instead, with Seerr stopped. They then show up ready in the wizard's services step.
+seerr() {
+  local file entries=() radarr='null' sonarr='null' tmp rc=0
+  file=$(jq -r '.seerrSettings' "$CONF")
+  # Written on Seerr's first start
+  for _ in $(seq 60); do [[ -s $file ]] && break; sleep 2; done
+  [[ -s $file ]] || {
+    warn "seerr: no $file yet"
+    return 1
+  }
+  if [[ -n ${VER[radarr]:-} ]] && jq -e '.radarr == []' "$file" >/dev/null; then
+    radarr=$(seerr_entry radarr | jq -c '. + {minimumAvailability: "released"}')
+    entries+=(Radarr)
+  fi
+  if [[ -n ${VER[sonarr]:-} ]] && jq -e '.sonarr == []' "$file" >/dev/null; then
+    sonarr=$(seerr_entry sonarr | jq -c '. + {activeAnimeProfileId: .activeProfileId,
+      activeAnimeProfileName: .activeProfileName, activeAnimeDirectory: .activeDirectory,
+      seriesType: "standard", animeSeriesType: "anime", animeTags: [], enableSeasonFolders: true,
+      monitorNewItems: "all"}')
+    entries+=(Sonarr)
+  fi
+  if ((${#entries[@]} == 0)); then
+    log "seerr: Radarr/Sonarr already set up"
+    return 0
+  fi
+  # Seerr holds its settings in memory and rewrites the file: only edit it while it's stopped.
+  # Rewritten in place, so the file keeps its owner (Seerr's dynamic user).
+  systemctl stop seerr.service
+  tmp=$(mktemp)
+  jq --argjson r "$radarr" --argjson s "$sonarr" '
+    (if $r != null and .radarr == [] then .radarr = [$r] else . end)
+    | (if $s != null and .sonarr == [] then .sonarr = [$s] else . end)' "$file" >"$tmp" &&
+    cat "$tmp" >"$file" || rc=$?
+  rm -f "$tmp"
+  systemctl start seerr.service
+  ((rc == 0)) || return "$rc"
+  log "seerr: added ${entries[*]}"
+}
+
+# Seerr's setup wizard, with Jellyfin: sign in with the Jellyfin admin (which makes it Seerr's
+# admin and Jellyfin its media server), turn on all Jellyfin libraries, and finish setup.
+# Only while Seerr has never been set up.
+seerr_jellyfin() {
+  local url jar status libs
+  jq -e '.jellyfin' "$CONF" >/dev/null || return 0
+  url=$(jq -r '.seerrUrl' "$CONF")
+  # Up again after seerr() may have restarted it
+  for _ in $(seq 60); do
+    status=$(curl -fsS "$url/api/v1/settings/public" 2>/dev/null) && break
+    sleep 2
+  done
+  [[ -n ${status:-} ]] || {
+    warn "seerr: API never came up at $url"
+    return 1
+  }
+  if jq -e '.initialized' <<<"$status" >/dev/null; then
+    log "seerr: already set up"
+    return 0
+  fi
+  jar=$(mktemp)
+  # shellcheck disable=SC2064 # expand now: $jar is local
+  trap "rm -f '$jar'" RETURN
+  # sapi METHOD PATH [curl args...]: Seerr's API with the signed-in session
+  sapi() { curl -fsS -b "$jar" -c "$jar" -X "$1" -H "Content-Type: application/json" "$url/api/v1$2" "${@:3}"; }
+  # The server details only on the first try: once Seerr has Jellyfin (a run that failed
+  # after signing in), it refuses them
+  sapi POST /auth/jellyfin -o /dev/null --data-binary "$(jq -c --argjson mst "$(jq .mediaServerType <<<"$status")" '
+    .jellyfin | {username, password, email: .username, serverType: 2}
+    + (if $mst == 4 then {hostname: "127.0.0.1", port, useSsl: false, urlBase: ""} else {} end)' "$CONF")"
+  # Fetch Jellyfin's libraries, then turn each one on
+  libs=$(sapi POST /settings/jellyfin/library/sync)
+  for id in $(jq -r '.[].id' <<<"$libs"); do
+    sapi PUT "/settings/jellyfin/library/$id" -o /dev/null --data-binary '{"enabled": true}'
+  done
+  sapi POST /settings/initialize -o /dev/null
+  log "seerr: set up with Jellyfin ($(jq -r '[.[].name] | join(", ")' <<<"$libs")), admin is $(jq -r '.jellyfin.username' "$CONF")"
+}
+
 # Run a step in a subshell with errexit (bash ignores it in `||` context); a failure is
 # reported and the rest still run
 step() {
@@ -146,5 +242,8 @@ if [[ -n ${VER[prowlarr]:-} ]]; then
       --arg self "${URL[prowlarr]}" --arg url "${URL[$app]}" --arg key "${KEY[$app]}"
   done
 fi
+
+step seerr
+step seerr_jellyfin
 
 exit "$failed"
