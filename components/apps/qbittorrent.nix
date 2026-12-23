@@ -3,19 +3,29 @@
   With apps.downloader.wireGuard enabled, wireguard.nix confines this service to the
   VPN namespace; nothing here needs to know about it.
 
-  NOTE:
-  if qbit ever has random booting issues, try and delete the lockfile: /services/qbit/qBittorrent/config/lockfile
-  https://github.com/qbittorrent/qBittorrent/issues/24164 { 5.1.4 -> 5.2.0 upgrade causes issues. Resolution is removing lock file}
+  Stale lockfile: qBittorrent's single-instance lock (<profileDir>/qBittorrent/config/lockfile)
+  survives an unclean shutdown, and the next start then "hands off" to the dead instance and
+  exits 0, so it silently stays down. https://github.com/qbittorrent/qBittorrent/issues/24164
+  It's removed before every start: systemd already guarantees a single instance.
 
   Uses port [8080]
 */
-{ lib, settings, ... }:
+{
+  lib,
+  config,
+  settings,
+  ...
+}:
 let
   user = settings.system.userName;
   qbitCfg = settings.apps.downloader.qBittorrent;
   savePath = settings.system.storage.downloads.path;
 in
 {
+  # See the stale lockfile note above
+  systemd.services.qbittorrent.preStart = ''
+    rm -f "${config.services.qbittorrent.profileDir}/qBittorrent/config/lockfile"
+  '';
   #
   services.qbittorrent = {
     enable = true;

@@ -189,6 +189,15 @@ in
           description = "Media server to be used on the snowcone server";
         };
         trackers = mkEnableOption "Sonarr/Radarr/Lidarr/Prowlarr/Seerr";
+        trackersPassword = mkOption {
+          description = ''
+            First login for Sonarr, Radarr, Lidarr and Prowlarr; the username is `userName`.
+            Only set while an app has no login yet, so changing it in the app's UI sticks.
+            Stored in plain text in the Nix store: change it in each app after the first login.
+          '';
+          type = types.str;
+          default = "snowcone";
+        };
         downloader = mkOption {
           description = "qBittorent & Wireguard config";
           type = mkSubmod {
@@ -200,6 +209,15 @@ in
                   description = "Password for the webUI. Username is the same as login. Uses PBKDF2 formated hash. Defaults to 'snowcone'.";
                   type = types.str;
                   default = "iRMneB+acEDOgM6wkT8S0w==:R+aAwHXg3erqPvYKj1hL7RQbb7v6qCz47quFqJNKAbNyQvg9WZVOi7TBMelONTCmFV3L+LPsC/0IU7g++TS4mw==";
+                };
+                webUIPassword = mkOption {
+                  description = ''
+                    The same password in plain text, for Sonarr/Radarr/Lidarr/Prowlarr to log in to
+                    qBittorrent (set once, when the trackers are first set up). Keep it in sync with
+                    webUIPassword_PBKDF2. Stored in plain text in the Nix store.
+                  '';
+                  type = types.str;
+                  default = "snowcone";
                 };
                 authBypassSubnets = mkOption {
                   description = ''

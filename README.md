@@ -102,6 +102,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 |---|---|---|---|
 | `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
+| `trackersPassword` | string | `"snowcone"` | first login for Sonarr, Radarr, Lidarr and Prowlarr; the username is `userName`. Only set while an app has no login, so change it in each app afterwards (it's in the Nix store) |
 | `nginx.enable` | bool | `false` | reverse proxy, `<app>.<domainName>` for each enabled app, see below |
 | `smb.enable` | bool | `false` | Windows file sharing, shows up under Network in Explorer |
 | `smb.shares` | list of shares | `[]` | each is `{ name; path; access; guest; allowed; }`, see below |
@@ -119,6 +120,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `adguard.upstreams` | list | Quad9 + Cloudflare (DoH) | where allowed queries go: IPs, `https://` or `tls://` |
 | `downloader.qBittorrent.enable` | bool | `false` | WebUI on `8080`, saves to `storage.downloads.path` |
 | `downloader.qBittorrent.webUIPassword_PBKDF2` | string | hash of `"snowcone"` | WebUI password as a PBKDF2 hash; the username is `userName` |
+| `downloader.qBittorrent.webUIPassword` | string | `"snowcone"` | the same password in plain text, for the trackers to log in to qBittorrent; keep it in sync with the hash (it's in the Nix store) |
 | `downloader.qBittorrent.authBypassSubnets` | list of CIDRs | `[]` | subnets that skip the WebUI login; empty = always log in |
 | `downloader.qBittorrent.torrentingPort` | int | `57386` | peer port, not the WebUI |
 | `downloader.qBittorrent.activeDownloads` | int | `4` | `-1` for no limit |
@@ -128,6 +130,17 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
 
 Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`, AdGuard `3000` (+ DNS `53`), nginx `80`/`443`.
+
+### Trackers
+
+With `trackers` on, the `mediarr-presets` service wires the apps together at boot, through their APIs:
+
+- A first login (forms, username `userName`, password `trackersPassword`) in Sonarr, Radarr, Lidarr and Prowlarr, while an app has none. Without one they show an "Authentication Required" pop-up.
+- Library folders: Sonarr `<media>/tv`, Radarr `<media>/movies`, Lidarr `<media>/music` (created as `userName:media`). Point Plex/Jellyfin libraries at the same folders.
+- qBittorrent as the download client in Sonarr, Radarr, Lidarr and Prowlarr, when `downloader.qBittorrent.enable` (through the VPN namespace when WireGuard is on).
+- Prowlarr: Sonarr, Radarr and Lidarr as applications, so indexers you add in Prowlarr show up in all three; FlareSolverr as an indexer proxy. It's only used by indexers with the `flaresolverr` tag, so give that tag to indexers behind Cloudflare.
+
+It only adds what's missing and never changes or removes anything, so edits you make in the apps stick. To redo a preset, delete it in the app and run `systemctl restart mediarr-presets`. If `webUIPassword` doesn't match the WebUI password, the trackers' failed logins can get qBittorrent to ban the host's address, which nginx shares.
 
 ### NFS
 

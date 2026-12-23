@@ -30,10 +30,12 @@
     # media server
     mediaApp = "both"; # [plex|jellyfin|both]
     trackers = false; # Sonarr/Radarr/Lidarr/Seerr/Prowlarr/Flaresolverr
+    # trackersPassword = "snowcone"; # first Sonarr/Radarr/Lidarr/Prowlarr login (username = userName); change it in each app
     # Torrents, optionally through a split-tunnel WireGuard VPN (only qBittorrent uses it)
     downloader = {
       qBittorrent = {
         enable = false;
+        # webUIPassword = "snowcone"; # plain text of the WebUI password, for Sonarr/Radarr/Lidarr/Prowlarr
         # authBypassSubnets = [ "192.168.1.0/24" ]; # skip the WebUI login from these
         # torrentingPort = 57386;
         # activeDownloads = 4; # -1 = no limit
