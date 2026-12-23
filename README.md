@@ -102,7 +102,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 |---|---|---|---|
 | `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
 | `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
-| `nginx.enable` | bool | `false` | planned |
+| `nginx.enable` | bool | `false` | reverse proxy, `<app>.<domainName>` for each enabled app, see below |
 | `smb.enable` | bool | `false` | Windows file sharing, shows up under Network in Explorer |
 | `smb.shares` | list of shares | `[]` | each is `{ name; path; access; guest; allowed; }`, see below |
 | `nfs.enable` | bool | `false` | NFSv4 server on TCP `2049` |
@@ -127,7 +127,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `downloader.wireGuard.configFile` | path or `null` | `null` | agenix-encrypted wg-quick `.conf` |
 | `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
 
-Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`, AdGuard `3000` (+ DNS `53`).
+Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`, AdGuard `3000` (+ DNS `53`), nginx `80`/`443`.
 
 ### NFS
 
@@ -194,6 +194,61 @@ mkpasswd -m bcrypt   # paste the output into apps.adguard.passwordHash
 ```
 
 The login, ports and upstreams come from `settings.nix` and are re-applied on every restart. Blocklists, custom rules, clients and everything else you change in the web UI are kept. Give the machine a fixed IP (a DHCP reservation on the router) so DNS doesn't move out from under your network.
+
+### Nginx
+
+A reverse proxy that gives every enabled app its own name: `sonarr.home.example.com`, `jellyfin.home.example.com`, and so on.
+
+```nix
+apps.nginx = {
+  enable = true;
+  domainName = "home.example.com";
+};
+```
+
+Point `*.home.example.com` and `home.example.com` at this machine in your DNS. With AdGuard on, that's a DNS rewrite in its web UI (Filters → DNS rewrites). The bare domain, the machine's IP and any unknown name get a page linking to every site (`homepage = false` drops those requests instead).
+
+Built-in sites, when their app is enabled: `sonarr`, `radarr`, `lidarr`, `seerr`, `prowlarr`, `qbit`, `plex`, `tautulli`, `jellyfin`, `adguard`. Add your own with `sites`, as name = upstream URL. Reusing a built-in name replaces it:
+
+```nix
+apps.nginx.sites = {
+  homeassistant = "http://127.0.0.1:8123";
+  nas = "http://192.168.1.20:5000";
+};
+```
+
+Everything is LAN-only. Requests from outside the private ranges have their connection closed with no response. To open a site to the internet, list its full name in `externalEndpoints`, and forward ports 80 and 443 to this machine on your router. Only do this for apps with their own login (Jellyfin, Plex, Seerr); the *arrs and qBittorrent shouldn't be on the internet.
+
+```nix
+apps.nginx.externalEndpoints = [ "jellyfin.home.example.com" ];
+```
+
+Certificates come from Let's Encrypt. There are two ways:
+
+- **DNS-01 (recommended).** Set `acme.dnsProvider` and `acme.credentialsFile`, and one wildcard certificate covers every site: all of them are HTTPS, LAN ones included, with no ports forwarded. Needs a domain at a DNS provider [lego supports](https://go-acme.github.io/lego/dns/) with an API token.
+- **HTTP-01.** Leave `dnsProvider` unset. Only `externalEndpoints` get certificates, which needs ports 80 and 443 forwarded. LAN-only sites stay plain HTTP.
+
+```nix
+apps.nginx.acme = {
+  email = "you@example.com";
+  dnsProvider = "cloudflare";
+  credentialsFile = ./secrets/acme-dns.age; # agenix: CF_DNS_API_TOKEN=...
+};
+```
+
+The credentials file is an environment file with the variables lego wants for your provider (listed on its page for the provider), encrypted with agenix like the WireGuard config.
+
+| Option | Type | Default | |
+|---|---|---|---|
+| `domainName` | domain or `null` | `null` | required |
+| `homepage` | bool | `true` | links page on the bare domain / IP |
+| `sites` | attrs of URLs | `{}` | extra sites, `<name>.<domainName>` |
+| `externalEndpoints` | list of full names | `[]` | sites reachable from the internet |
+| `acme.email` | string or `null` | `null` | Let's Encrypt contact |
+| `acme.dnsProvider` | lego provider or `null` | `null` | set for a wildcard cert over DNS-01 |
+| `acme.credentialsFile` | path or `null` | `null` | agenix env file, required with `dnsProvider` |
+
+Ports: TCP `80`/`443`.
 
 ### VPN
 
@@ -357,6 +412,6 @@ VM files go in `.vm/`. `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `V
 
 ## Todo
 
-- Finish the nginx and sandbox VM components
+- Finish the sandbox VM component
 - Hardware support for aarch64 boards
 - Have the installer commit the generated settings to your repo instead of printing them

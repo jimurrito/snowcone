@@ -41,9 +41,18 @@
         # configFile = ./secrets/wg0.conf.age; # agenix-encrypted wg-quick .conf from your provider
       };
     };
-    # nginx config
+    # nginx reverse proxy: <app>.<domainName> for every enabled app, LAN-only by default
     nginx = {
       enable = false;
+      # domainName = "home.example.com"; # point *.home.example.com at this machine in DNS
+      # homepage = true; # links page on the bare domain / IP
+      # sites = { homeassistant = "http://127.0.0.1:8123"; }; # extra sites
+      # externalEndpoints = [ "jellyfin.home.example.com" ]; # reachable from the internet
+      # acme = {
+      #   email = "you@example.com";
+      #   dnsProvider = "cloudflare"; # wildcard cert, HTTPS everywhere
+      #   credentialsFile = ./secrets/acme-dns.age; # agenix env file: CF_DNS_API_TOKEN=...
+      # };
     };
     # SMB config (Windows file sharing, shows up under Network in Explorer)
     smb = {

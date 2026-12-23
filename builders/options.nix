@@ -428,15 +428,91 @@ in
             };
           };
         };
-        #
-        #  WIP! below here
-        # 
         nginx = mkOption {
-          description = "Nginix config";
+          description = ''
+            Reverse proxy: every enabled app gets <name>.<domainName> (sonarr, radarr, qbit, jellyfin, ...).
+            Sites are LAN-only unless listed in externalEndpoints; anything else from outside the
+            private ranges has its connection closed with no response.
+          '';
+          default = { };
           type = mkSubmod {
             enable = mkEnableOption "Nginx";
+            domainName = mkOption {
+              description = ''
+                Domain the sites live under, e.g. "home.example.com" gives sonarr.home.example.com.
+                Point *.<domainName> (and <domainName>) at this machine in your DNS.
+              '';
+              type = types.nullOr (types.strMatching "[a-z0-9.-]+\\.[a-z0-9-]+");
+              default = null;
+              example = "home.example.com";
+            };
+            homepage = mkOption {
+              description = ''
+                Serve a page linking to every site when nginx is reached by IP, by <domainName>,
+                or by a name it doesn't know. Off: those requests are dropped.
+              '';
+              type = types.bool;
+              default = true;
+            };
+            sites = mkOption {
+              description = ''
+                Extra sites, as name = upstream URL. Each becomes <name>.<domainName>.
+                Reusing a built-in name (e.g. "jellyfin") replaces that site.
+              '';
+              type = types.attrsOf types.str;
+              default = { };
+              example = {
+                homeassistant = "http://127.0.0.1:8123";
+              };
+            };
+            externalEndpoints = mkOption {
+              description = ''
+                Sites (full names) that may be reached from outside the private ranges,
+                e.g. [ "jellyfin.home.example.com" ]. Only list apps that have their own login.
+              '';
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "jellyfin.home.example.com" ];
+            };
+            acme = mkOption {
+              description = ''
+                Let's Encrypt certificates (bring-your-own certs are not supported).
+                With dnsProvider set, one wildcard cert covers every site and everything is HTTPS.
+                Without it, only externalEndpoints get certs (HTTP-01: ports 80 and 443 must be
+                forwarded to this machine) and LAN-only sites are plain HTTP.
+              '';
+              default = { };
+              type = mkSubmod {
+                email = mkOption {
+                  description = "Contact address for Let's Encrypt (optional).";
+                  type = types.nullOr types.str;
+                  default = null;
+                };
+                dnsProvider = mkOption {
+                  description = ''
+                    lego DNS provider name for DNS-01, e.g. "cloudflare", "porkbun", "route53".
+                    List: https://go-acme.github.io/lego/dns/
+                  '';
+                  type = types.nullOr types.str;
+                  default = null;
+                  example = "cloudflare";
+                };
+                credentialsFile = mkOption {
+                  description = ''
+                    agenix-encrypted env file with the provider's API credentials, e.g.
+                    `./secrets/acme-dns.age` containing CF_DNS_API_TOKEN=... for cloudflare.
+                    Required with dnsProvider.
+                  '';
+                  type = types.nullOr types.path;
+                  default = null;
+                };
+              };
+            };
           };
         };
+        #
+        #  WIP! below here
+        #
         sandbox = mkOption {
           description = "sandbox vm config";
           type = mkSubmod {
