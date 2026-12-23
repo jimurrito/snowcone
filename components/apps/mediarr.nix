@@ -1,12 +1,8 @@
 /*
-  Mediarr Stack | Sonarr | Radarr | Lidarr | Seerr | Prowlarr | Flaresolverr |
-  Inbound port  |  8989  |  7878  |  8686  |  5055 |   9696   |     8191     |
+  | Sonarr | Radarr | Lidarr | Seerr | Prowlarr | Flaresolverr |
+  |  8989  |  7878  |  8686  |  5055 |   9696   |     8191     |
 */
-{
-  pkgs,
-  user,
-  ...
-}:
+{ pkgs, ... }:
 let
   pathpkgs = with pkgs; [
     ffmpeg
@@ -14,11 +10,7 @@ let
   ];
 in
 {
-  #
-  # creates group
-  users.groups.media = { };
-  # Adds builtin user to media group
-  users.users.${user}.extraGroups = [ "media" ];
+  # The media group and the built-in user's membership come from common.nix
   #
   # Put FFMPEG into the path for sonarr/radarr
   systemd.services = {

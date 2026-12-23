@@ -10,6 +10,7 @@ let
   pwd = settings.system.userPwd;
   hostName = settings.system.hostName;
   autoUpgrade = settings.system.autoUpgrade;
+  ssh = settings.system.ssh;
 in
 {
   #
@@ -59,10 +60,24 @@ in
     ${user} = {
       isNormalUser = true;
       password = pwd;
+      openssh.authorizedKeys.keys = ssh.authorizedKeys;
       extraGroups = [
         "wheel"
         "media"
       ];
+    };
+  };
+  #
+  # SSH: only the built-in user, never root. Password login works until keys are set,
+  # so a fresh machine is reachable; with the default password, set keys or run `passwd`.
+  services.openssh = {
+    enable = ssh.enable;
+    openFirewall = true;
+    settings = {
+      PermitRootLogin = "no";
+      AllowUsers = [ user ];
+      PasswordAuthentication = ssh.authorizedKeys == [ ];
+      KbdInteractiveAuthentication = false;
     };
   };
   #

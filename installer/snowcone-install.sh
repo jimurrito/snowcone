@@ -5,7 +5,7 @@
 #
 # Flow:
 #   1. network check        4. map the config's filesystems onto disks
-#   2. repo#host (+ verify) 5. options (auto reboot)
+#   2. repo#host (+ verify) 5. options (auto reboot, agenix key + repo re-check)
 #   3. review host config   6. summary + typed confirmation
 #                           7. partition, format, mount, nixos-install
 #
@@ -397,6 +397,11 @@ in {
   # drivers available before the root fs is mounted
   initrdModules = cfg.boot.initrd.availableKernelModules ++ cfg.boot.initrd.kernelModules;
   users = builtins.filter (n: cfg.users.users.${n}.isNormalUser) (builtins.attrNames cfg.users.users);
+  # agenix: where the machine looks for its decryption key, and what it has to decrypt
+  age = {
+    identityPaths = map toString (cfg.age.identityPaths or [ ]);
+    secrets = builtins.attrNames (cfg.age.secrets or { });
+  };
   autoUpgrade = {
     inherit (cfg.system.autoUpgrade) enable allowReboot;
     flake = cfg.system.autoUpgrade.flake;
@@ -1306,6 +1311,217 @@ step_options() {
   else
     AUTO_REBOOT=0
   fi
+  step_key
+}
+
+# ── 5b. agenix key ──────────────────────────────────────────────────────────
+#
+# agenix decrypts secrets at activation with a private key that has to already be on the
+# machine, and a fresh install has none. So: make a key pair here, show the public key,
+# let the user add it to their secrets and re-key/push, then re-fetch the repo and prove
+# the new key decrypts every secret before any disk is touched.
+
+# tmpfs: survives an installer restart (so a key already added to the repo isn't lost),
+# gone on reboot. The private key never leaves the machine.
+KEY_DIR=/run/snowcone-key
+KEY=$KEY_DIR/id_ed25519
+KEY_USE=0
+
+age_identity() { jq -r '.age.identityPaths[0] // empty' <<<"$INFO"; }
+age_secret_count() { jq -r '.age.secrets | length' <<<"$INFO"; }
+key_owner() { if [[ $1 =~ ^/home/([^/]+)/ ]]; then echo "${BASH_REMATCH[1]}"; fi; } # /home/u/... -> u
+key_fp() { ssh-keygen -lf "$KEY.pub" | awk '{print $2}'; }
+
+make_key() {
+  local id=$1 owner
+  owner=$(key_owner "$id")
+  install -d -m 700 "$KEY_DIR"
+  rm -f "$KEY" "$KEY.pub"
+  # No passphrase: agenix has to read it unattended at boot
+  ssh-keygen -q -t ed25519 -N "" -C "${owner:-root}@$(jq -r .hostName <<<"$INFO")" -f "$KEY"
+  log "agenix key created: $(key_fp) $(<"$KEY.pub")"
+}
+
+show_pubkey() {
+  local pub
+  pub=$(<"$KEY.pub")
+  banner 5 "agenix key"
+  info "Public key for $HOST. Add it to the recipients of this host's secrets in your" \
+    "repo (secrets.nix), re-key them (agenix -r), and push:"
+  echo
+  printf '%s\n' "$pub" # unboxed, so it copies cleanly from an SSH session
+  echo
+  if [[ -z ${SSH_CONNECTION:-} ]]; then
+    dim "On the console? Scan it with a phone, or SSH in and run: cat $KEY.pub"
+    qrencode -t ANSIUTF8 -m 1 "$pub" 2>>"$SC_LOG" || true
+  fi
+  dim "Fingerprint: $(key_fp)"
+  echo
+}
+
+step_key() {
+  local id n owner choice
+  KEY_USE=0
+  RECHECK_LAYOUT_CHANGED=0
+  id=$(age_identity)
+  [[ -n $id ]] || return 0 # config doesn't use agenix
+  n=$(age_secret_count)
+  owner=$(key_owner "$id")
+  echo
+  if ((n > 0)); then
+    info "This config has $n agenix secret(s): $(jq -r '.age.secrets | join(", ")' <<<"$INFO")"
+  else
+    info "This config uses agenix but has no secrets yet."
+  fi
+  dim "They're decrypted at boot with the private key at $id, which a new machine doesn't have."
+
+  if [[ -f $KEY && -f $KEY.pub ]]; then
+    choice=$(pick "A key from an earlier run is still here ($(key_fp)). Use it?" \
+      "Use that key" "Create a new key" "No key, I'll put one there myself")
+  elif ((n > 0)); then
+    choice=$(pick "Create an SSH key pair${owner:+ for $owner} so this machine can decrypt them?" \
+      "Create a new key" "No key, I'll put one there myself")
+  else
+    choice=$(pick "Create an SSH key pair${owner:+ for $owner} now, for secrets you add later?" \
+      "No key, I'll put one there myself" "Create a new key")
+  fi
+  case $choice in
+    No*)
+      ((n > 0)) && warn "Without $id the secrets won't decrypt and the services using them won't start."
+      return 0
+      ;;
+    Create*) make_key "$id" ;;
+  esac
+  KEY_USE=1
+  step_recheck
+}
+
+# The parts of INFO the disk plan was built from
+layout_of() { jq -cS '{fileSystems, swapDevices, zfs}' <<<"$1"; }
+
+# Re-fetch the repo (the user just pushed the re-keyed secrets), re-evaluate the system and
+# test-decrypt every secret with the new key. Loops until the user is happy.
+# Sets RECHECK_LAYOUT_CHANGED=1 when the new revision changes the disk layout.
+RECHECK_LAYOUT_CHANGED=0
+
+step_recheck() {
+  local tmp old_rev=$REV new_info name file failed total choice
+  RECHECK_LAYOUT_CHANGED=0
+  tmp=$(mktemp -d)
+  show_pubkey
+  pick "Press enter once you've pushed the re-keyed secrets" "Check the repo" >/dev/null
+
+  while true; do
+    banner 5 "Check the repo"
+    failed=0
+    if ! capture "$tmp/meta.json" "Fetching $FLAKE again..." \
+      nix "${NIXF[@]}" flake metadata --refresh --json "$FLAKE"; then
+      err "Couldn't fetch '$FLAKE'."
+      log_tail 6
+      failed=1
+    else
+      LOCKED=$(jq -r '.url // .resolvedUrl' "$tmp/meta.json")
+      REV=$(jq -r '.locked.rev // .revision // .locked.narHash // "unknown"' "$tmp/meta.json")
+      if [[ $REV == "$old_rev" ]]; then
+        warn "No new commits yet (still rev ${REV:0:12})."
+      else
+        ok "New revision ${REV:0:12}"
+      fi
+
+      if ! capture "$tmp/info.json" "Reading $HOST's configuration..." \
+        nix "${NIXF[@]}" eval --json "$LOCKED#nixosConfigurations.\"$HOST\"" --apply "$INFO_EXPR"; then
+        err "Couldn't evaluate host '$HOST' at this revision."
+        log_tail 8
+        failed=1
+      else
+        new_info=$(<"$tmp/info.json")
+        if [[ $(layout_of "$new_info") != $(layout_of "$INFO") ]]; then
+          RECHECK_LAYOUT_CHANGED=1
+        fi
+        INFO=$new_info
+      fi
+    fi
+
+    if ((!failed)) && ! capture "$tmp/drv" "Evaluating the full system..." \
+      nix "${NIXF[@]}" eval --raw "$LOCKED#nixosConfigurations.\"$HOST\".config.system.build.toplevel.drvPath"; then
+      err "The config failed to evaluate."
+      log_tail 12
+      failed=1
+    elif ((!failed)); then
+      ok "Configuration evaluates cleanly"
+    fi
+
+    # The real test: can the new key open what the machine will need at boot?
+    # shellcheck disable=SC2016 # ${v.file} is Nix, not shell
+    if ((!failed)) && ! capture "$tmp/secrets.json" "Locating secrets..." \
+      nix "${NIXF[@]}" eval --json "$LOCKED#nixosConfigurations.\"$HOST\".config.age.secrets" \
+      --apply 's: builtins.mapAttrs (n: v: "${v.file}") s'; then
+      err "Couldn't read the config's age.secrets."
+      log_tail 6
+      failed=1
+    elif ((!failed)); then
+      total=0
+      while IFS=$'\t' read -r name file; do
+        total=$((total + 1))
+        if age -d -i "$KEY" -o /dev/null "$file" 2>>"$SC_LOG"; then
+          ok "Decrypts: $name"
+        else
+          err "Can't decrypt with the new key: $name"
+          failed=1
+        fi
+      done < <(jq -r 'to_entries[] | "\(.key)\t\(.value)"' "$tmp/secrets.json")
+      ((total == 0)) && dim "No secrets to test yet."
+    fi
+
+    echo
+    if ((RECHECK_LAYOUT_CHANGED)); then
+      warn "This revision changes the disks the config expects. You'll pick disks again next."
+    fi
+    if ((failed)); then
+      choice=$(pick "Not ready yet." "Check again" "Show the public key again" \
+        "Continue anyway (failed secrets won't work)" "Quit")
+    else
+      choice=$(pick "All good." "Continue" "Check again" "Show the public key again" "Quit")
+    fi
+    case $choice in
+      Continue*) break ;;
+      Show*)
+        show_pubkey
+        pick "Press enter to check again" "Check the repo" >/dev/null
+        ;;
+      Quit) exit 1 ;;
+    esac
+  done
+  rm -rf "$tmp"
+}
+
+# Put the key where the config looks for it, before nixos-install activates the system
+install_key() {
+  local id dir
+  ((KEY_USE)) || return 0
+  id=$(age_identity)
+  dir=$(dirname "$id")
+  echo
+  info "Installing the agenix key at $id"
+  step "Creating $dir" install -d -m 700 "$MNT$dir"
+  step "Copying the private key" install -m 600 "$KEY" "$MNT$id"
+  step "Copying the public key" install -m 644 "$KEY.pub" "$MNT$id.pub"
+}
+
+# After nixos-install the user exists; hand them their home and key
+own_key() {
+  local id owner ids
+  ((KEY_USE)) || return 0
+  id=$(age_identity)
+  owner=$(key_owner "$id")
+  [[ -n $owner ]] || return 0 # e.g. /etc/ssh/...: stays root's
+  ((DRY_RUN)) && { dim "  [dry-run] chown -R $owner /home/$owner"; return 0; }
+  ids=$(awk -F: -v u="$owner" '$1 == u { print $3 ":" $4 }' "$MNT/etc/passwd")
+  if [[ -z $ids ]]; then
+    warn "User '$owner' isn't in the new system's /etc/passwd; $id is still owned by root."
+    return 0
+  fi
+  step "Giving $owner their home folder and key" chown -R "$ids" "$MNT/home/$owner"
 }
 
 # ── 6. summary ──────────────────────────────────────────────────────────────
@@ -1413,6 +1629,7 @@ render_summary() {
       echo "No data disks; media will be stored on the system disk."
     fi
     echo
+    ((KEY_USE)) && kv "agenix key" "$(key_fp) -> $(age_identity)"
     kv "Reboot after" "$( ((AUTO_REBOOT)) && echo yes || echo "no - you'll be asked")"
   }
 }
@@ -1607,7 +1824,9 @@ step_execute() {
   done < <(mount_plan)
   [[ -n $SWAP_LABEL ]] && try swapon "/dev/disk/by-label/$SWAP_LABEL"
 
+  install_key
   run_install
+  own_key
 }
 
 run_install() {
@@ -1672,6 +1891,7 @@ finish() {
     "$(gum style --bold "$HOST is installed.")" \
     "" \
     "Log in as '$user' with the password from the config, then change it with 'passwd'." \
+    "$( ((KEY_USE)) && echo "agenix key: $(age_identity) (back it up, or re-key if the machine is rebuilt)")" \
     "Remove the install media before the machine restarts." \
     "Install log: /var/log/snowcone-install.log"
 
@@ -1747,6 +1967,8 @@ main() {
     step_review || continue
     step_disks || continue
     step_options
+    # The re-checked revision expects different disks: plan them again
+    if ((RECHECK_LAYOUT_CHANGED)); then step_disks || continue; fi
     while true; do
       rc=0
       step_summary || rc=$?

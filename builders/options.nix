@@ -76,6 +76,26 @@ in
           default = "snowcone";
           description = "Password for builtin user";
         };
+        ssh = mkOption {
+          description = "SSH login for the built-in user (root can never log in over SSH)";
+          default = { };
+          type = mkSubmod {
+            enable = mkOption {
+              type = types.bool;
+              default = true;
+              description = "Run an SSH server on port 22.";
+            };
+            authorizedKeys = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "ssh-ed25519 AAAA... you@laptop" ];
+              description = ''
+                Public keys that can log in as the built-in user. Once any are set,
+                password login over SSH is turned off.
+              '';
+            };
+          };
+        };
         gpu = mkOption {
           type = types.enum [
             "nvidia"
@@ -237,6 +257,9 @@ in
             };
           };
         };
+        #
+        #  WIP! below here
+        # 
         nginx = mkOption {
           description = "Nginix config";
           type = mkSubmod {

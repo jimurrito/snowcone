@@ -36,6 +36,8 @@ The installer starts on tty1 (run `snowcone-install` to restart it). It asks for
 - The **system disk** gets wiped and partitioned with the labels the config expects (`boot`, `swap`, `nixos`).
 - **Data disks** can be btrfs or xfs (single disk), btrfs raid1, a ZFS mirror or raidz1/raidz2, or an existing disk kept as-is (NTFS and exFAT work too).
 
+If the config uses agenix, the installer can create the machine's SSH key pair, which goes wherever `age.identityPaths` points (`/home/<user>/.ssh/<hostName>` for snowcone). It shows the public key, as text and as a QR code on the console. Add it to that host's recipients in `secrets.nix`, run `agenix -r`, and push. The installer then fetches the repo again, re-evaluates the system, and test-decrypts every secret with the new key. If something doesn't decrypt yet, choose "Check again" until it does. The private key stays on the machine and lives in RAM until the install, so it survives restarting the installer but not a reboot.
+
 Nothing gets written until you type `ERASE` on the summary screen. `snowcone-install --dry-run` walks through everything without touching disks.
 
 Each new data disk gets a role. The media library and download cache come out as `settings.nix` lines (`system.storage.*`); anything else (backups, extra space) comes out as a `hardware.nix` snippet. Both are printed at the end and saved to `/etc/snowcone/` on the new system. Paste them into your repo and push, or the disks won't be mounted after the next upgrade.
@@ -79,6 +81,8 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `hostName` | string | `"snowcone"` | |
 | `userName` | string | `"user"` | built-in user |
 | `userPwd` | string | `"snowcone"` | initial password, see below |
+| `ssh.enable` | bool | `true` | SSH server; only the built-in user can log in, never root |
+| `ssh.authorizedKeys` | list of strings | `[]` | public keys for the built-in user; once set, SSH password login is off |
 | `gpu` | `nvidia` \| `amd` \| `intel` \| `none` | `"none"` | |
 | `timeZone` | string | `"America/Los_Angeles"` | |
 | `autoUpgrade.enable` | bool | `false` | rebuild daily |
@@ -97,6 +101,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | Option | Type | Default | |
 |---|---|---|---|
 | `mediaApp` | `plex` \| `jellyfin` \| `both` \| `none` | `"both"` | Tautulli comes with Plex |
+| `trackers` | bool | `false` | Sonarr `8989`, Radarr `7878`, Lidarr `8686`, Seerr `5055`, Prowlarr `9696`, Flaresolverr `8191` |
 | `nginx.enable` | bool | `false` | planned |
 | `smb.enable` | bool | `false` | in progress |
 | `nfs.enable` | bool | `false` | in progress |

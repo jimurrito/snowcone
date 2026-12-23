@@ -71,6 +71,9 @@ let
       inputs.vpn-confinement.nixosModules.default
       ../components/apps/wireguard.nix
     ];
+  #
+  # Sonarr/Radarr/Lidarr/Seerr/Prowlarr/Flaresolverr
+  trackerModules = lib.optional cfg.apps.trackers ../components/apps/mediarr.nix;
 in
 lib.nixosSystem {
   inherit system;
@@ -88,6 +91,7 @@ lib.nixosSystem {
     mediaApp
     appModules
     downloaderModules
+    trackerModules
     extraModules
   ];
 }
