@@ -13,9 +13,20 @@
   ...
 }:
 let
-  # Same flake the auto-upgrader uses (FLAKEREF#host)
-  repo = settings.system.autoUpgrade.repo;
   storage = settings.system.storage;
+  #
+  # The machine's flake (FLAKEREF#host): `autoUpgrade.repo` when set, otherwise
+  # /etc/snowcone/flake (written by the installer; edit it to point elsewhere).
+  flakeFile = "/etc/snowcone/flake";
+  resolveFlake = ''
+    machine_flake() {
+      local f=${lib.escapeShellArg (toString settings.system.autoUpgrade.repo)}
+      if [[ -z $f && -r ${flakeFile} ]]; then
+        f=$(grep -v '^[[:space:]]*\(#\|$\)' ${flakeFile} | head -n1 | tr -d '[:space:]') || true
+      fi
+      printf '%s' "$f"
+    }
+  '';
   #
   # `nh os <mode>` against the machine's flake. --refresh so a github: ref is re-fetched
   # instead of reusing nix's cached copy. Extra args go to nh (e.g. `nixos-refresh --ask`).
@@ -23,9 +34,22 @@ let
     name: mode:
     pkgs.writeShellApplication {
       inherit name;
-      runtimeInputs = [ pkgs.nh ];
+      runtimeInputs = with pkgs; [
+        nh
+        coreutils
+        gnugrep
+      ];
       text = ''
-        exec nh os ${mode} --refresh ${lib.escapeShellArg repo} "$@"
+        ${resolveFlake}
+        flake=$(machine_flake)
+        if [[ -z $flake ]]; then
+          echo "${name}: don't know which flake this machine is built from." >&2
+          echo "Set system.autoUpgrade.repo in its settings, or write it to ${flakeFile}, e.g.:" >&2
+          echo "  echo 'github:you/snowcone-fleet#$(uname -n)' | sudo tee ${flakeFile}" >&2
+          exit 1
+        fi
+        echo "Building $flake" >&2
+        exec nh os ${mode} --refresh "$flake" "$@"
       '';
     };
   nixos-refresh = mkNhCmd "nixos-refresh" "switch";
@@ -36,11 +60,13 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       gawk
+      gnugrep
     ];
     text = ''
       # Paths whose filesystems are shown (deduped, missing ones skipped)
       disk_paths=(/ ${lib.escapeShellArgs [ storage.media.path storage.downloads.path ]})
-      repo=${lib.escapeShellArg repo}
+      ${resolveFlake}
+      repo=$(machine_flake)
       os=${lib.escapeShellArg "NixOS ${config.system.nixos.release}"}
 
       if [[ -t 1 ]]; then
@@ -106,7 +132,7 @@ let
         ""
         "''${B}nixos-refresh''${R}  rebuild and switch now"
         "''${B}nixos-stage''${R}    rebuild, switch on next boot"
-        "''${D}from $repo''${R}"
+        "''${D}from ''${repo:-? (set autoUpgrade.repo or ${flakeFile})}''${R}"
       )
 
       logo=(

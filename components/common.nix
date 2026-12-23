@@ -37,6 +37,12 @@ in
   };
   #
   #  Auto upgrade
+  assertions = [
+    {
+      assertion = autoUpgrade.enable -> autoUpgrade.repo != null;
+      message = ''snowcone: autoUpgrade.enable needs autoUpgrade.repo, the flake holding this machine's config (e.g. "github:you/snowcone-fleet#${hostName}").'';
+    }
+  ];
   system.autoUpgrade = {
     enable = autoUpgrade.enable;
     dates = "daily";

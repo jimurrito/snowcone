@@ -130,9 +130,14 @@ in
           type = mkSubmod {
             enable = mkEnableOption "Use of auto upgrade";
             repo = mkOption {
-              type = types.str;
-              default = "github:/jimurrito/snowcone#custom_x86_64";
-              description = "Repo that hosts this machine's configuration.";
+              type = types.nullOr types.str;
+              default = null;
+              example = "github:you/snowcone-fleet#living-room";
+              description = ''
+                Flake (FLAKEREF#host) that holds this machine's configuration. Used by auto-upgrade
+                (required when it is enabled) and by `nixos-refresh` / `nixos-stage`. When null,
+                those commands use /etc/snowcone/flake, which the installer writes.
+              '';
             };
             autoReboot = mkOption {
               type = types.bool;

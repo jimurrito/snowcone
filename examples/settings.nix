@@ -4,6 +4,7 @@
     userName = "user"; # Defaults to "user"
     userPwd = "snowcone"; # Initial password for user
     # ssh.authorizedKeys = [ "ssh-ed25519 AAAA... you@laptop" ]; # turns off SSH password login
+    # autoUpgrade = { enable = true; repo = "github:you/snowcone-fleet#snowcone"; }; # also used by nixos-refresh/nixos-stage
     # splash.enable = false; # hide the login splash (users can also `touch ~/.hushlogin`)
     gpu = "none"; # [nvidia|amd|intel|none]; defaults to none
     timeZone = "America/Los_Angeles"; # Ex: [America/Chicago]

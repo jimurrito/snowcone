@@ -72,7 +72,7 @@ sudo nixos-rebuild boot --flake .#snowcone
 
 I'd use `boot` over `switch` on machines other people use, so changes land on the next reboot instead of in the middle of a movie.
 
-On the machine itself, two commands rebuild from `autoUpgrade.repo` (re-fetched each time) using [nh](https://github.com/nix-community/nh):
+On the machine itself, two commands rebuild from the machine's flake (re-fetched each time) using [nh](https://github.com/nix-community/nh). The flake is `autoUpgrade.repo` when set, otherwise the `repo#host` the installer recorded in `/etc/snowcone/flake` (edit that file to point somewhere else):
 
 - `nixos-stage`: build, and boot into it on the next reboot (`nh os boot`)
 - `nixos-refresh`: build and switch to it now (`nh os switch`)
@@ -94,7 +94,7 @@ Extra arguments go to nh, e.g. `nixos-refresh --ask`. Both are listed on the log
 | `gpu` | `nvidia` \| `amd` \| `intel` \| `none` | `"none"` | |
 | `timeZone` | string | `"America/Los_Angeles"` | |
 | `autoUpgrade.enable` | bool | `false` | rebuild daily |
-| `autoUpgrade.repo` | string | `"github:/jimurrito/snowcone#custom_x86_64"` | flake to upgrade from; also used by `nixos-refresh` and `nixos-stage` |
+| `autoUpgrade.repo` | string or `null` | `null` | flake holding this machine's config (`github:you/snowcone-fleet#host`); required for auto-upgrade, also used by `nixos-refresh` and `nixos-stage` |
 | `autoUpgrade.autoReboot` | bool | `false` | reboot into upgrades between 01:00 and 05:00 |
 | `hostId` | 8 hex chars or `null` | `null` | needed for ZFS; the installer makes one, or use [`scripts/gen-hostid.sh`](scripts/gen-hostid.sh) |
 | `storage.media.path` | path | `"/nas"` | |

@@ -1875,6 +1875,11 @@ finish() {
     [[ -n $s_snip ]] && printf '%s\n' "$s_snip" >"$root$dir/settings-storage.nix" && saved+=("$dir/settings-storage.nix")
     [[ -n $h_snip ]] && printf '%s\n' "$h_snip" >"$root$dir/hardware-storage.nix" && saved+=("$dir/hardware-storage.nix")
   fi
+  # Where this machine's config lives; nixos-refresh / nixos-stage build from it
+  # unless the config sets system.autoUpgrade.repo
+  mkdir -p "$root$dir"
+  printf '# Flake this machine is built from (used by nixos-refresh / nixos-stage)\n%s\n' \
+    "$FLAKE#$HOST" >"$root$dir/flake"
   echo
   if [[ -n $snippet ]]; then
     panel "$C_WARN" \
