@@ -20,6 +20,11 @@
 #   VM_DATA_DISKS=1     number of data disks (1-8); e.g. 2 for a mirror, 3+ for raidz1, 4+ for raidz2
 #   VM_DISPLAY=         qemu -display backend (e.g. gtk, sdl, none); default: qemu's choice
 #   VM_SSH_PORT=2222    host port forwarded to the guest's ssh (port 22)
+#   VM_FWD=...          more forwards on 127.0.0.1, space-separated [udp:]HOST:GUEST (tcp unless udp:).
+#                       Default: every snowcone service port (see DEFAULT_FWD below); guest ports
+#                       under 1024 go to a high host port (80 -> 8880, 443 -> 8443, 53 -> 5300,
+#                       445 -> 4445). A host port that's already taken is skipped with a warning.
+#                       e.g. VM_FWD="8080:8080 8880:80"   VM_FWD="" forwards ssh only
 #
 # The installer only autostarts on tty1, so it runs in the VM window, not on a serial console.
 #
@@ -33,10 +38,24 @@ VM_SYS_SIZE=${VM_SYS_SIZE:-32G}
 VM_DATA_SIZE=${VM_DATA_SIZE:-32G}
 VM_DATA_DISKS=${VM_DATA_DISKS:-1}
 VM_SSH_PORT=${VM_SSH_PORT:-2222}
+DEFAULT_FWD=(
+  8080:8080                 # qBittorrent WebUI
+  8989:8989 7878:7878       # Sonarr, Radarr
+  8686:8686 9696:9696       # Lidarr, Prowlarr
+  5055:5055 8191:8191       # Seerr, FlareSolverr
+  32400:32400 8181:8181     # Plex, Tautulli
+  8096:8096                 # Jellyfin
+  3000:3000                 # AdGuard Home web UI (apps.adguard.webPort)
+  5300:53 udp:5300:53       # AdGuard Home DNS
+  8880:80 8443:443          # nginx
+  4445:445 5357:5357        # SMB, wsdd (Windows discovery itself is broadcast, so it can't cross NAT)
+  2049:2049                 # NFSv4
+)
+VM_FWD=${VM_FWD-${DEFAULT_FWD[*]}}
 
 WIPE=0 BUILD=1 USE_ISO=1
 EXTRA=()
-usage() { sed -n '4,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 while (($#)); do
   case $1 in
     --wipe) WIPE=1 ;;
@@ -92,6 +111,22 @@ if ((!USE_ISO)) && [[ ! -s $VARS ]]; then
   die "no installed system to boot yet - run with the ISO first"
 fi
 
+# Port forwards: ssh plus VM_FWD (with QEMU user networking, the host reaches nothing else)
+nic="user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22"
+fwd_note=""
+for f in $VM_FWD; do
+  [[ $f =~ ^((tcp|udp):)?([0-9]+):([0-9]+)$ ]] || die "VM_FWD entries must be [udp:]HOST:GUEST ports (got '$f')"
+  proto=${BASH_REMATCH[2]:-tcp} host=${BASH_REMATCH[3]} guest=${BASH_REMATCH[4]}
+  # QEMU won't start if a host port is taken; skip it instead (tcp only: a udp port can't be probed this way)
+  if [[ $proto == tcp ]] && (exec 3<>"/dev/tcp/127.0.0.1/$host") 2>/dev/null; then
+    echo "warning: localhost:$host is in use, not forwarding it to guest port $guest" >&2
+    continue
+  fi
+  nic+=",hostfwd=$proto:127.0.0.1:$host-:$guest"
+  fwd_note+=" $host->$guest"
+  [[ $proto == udp ]] && fwd_note+="/udp"
+done
+
 # UEFI firmware ships with qemu (edk2); the snowcone installer refuses legacy BIOS
 QEMU_SHARE=$(dirname "$(readlink -f "$(command -v qemu-system-x86_64)")")/../share/qemu
 FW_CODE=$QEMU_SHARE/edk2-x86_64-code.fd
@@ -117,7 +152,7 @@ args=(
   -drive "if=pflash,format=raw,readonly=on,file=$FW_CODE"
   -drive "if=pflash,format=raw,file=$VARS"
   -drive "file=$SYS_IMG,if=none,id=sys,format=qcow2" -device "virtio-blk-pci,drive=sys,serial=sc-system"
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22"
+  -nic "$nic"
   -vga std
   -name snowcone-installer-test
 )
@@ -135,6 +170,7 @@ say "Starting VM (${VM_MEM} RAM, ${VM_CPUS} CPUs, ssh on localhost:$VM_SSH_PORT)
 data_devs=""
 for ((i = 0; i < VM_DATA_DISKS; i++)); do data_devs+="/dev/vd${letters[$i]} "; done
 say "System disk: /dev/vda ($VM_SYS_SIZE)   Data disks: ${data_devs% } ($VM_DATA_SIZE each)"
+[[ -n $fwd_note ]] && say "Forwards (localhost:HOST->GUEST):$fwd_note"
 ((USE_ISO)) && say "Tip: 'snowcone-install --dry-run' on another tty (Alt+F2 in the VM) walks through without writing"
 ((USE_ISO)) && say "SSH: ssh -p $VM_SSH_PORT root@localhost   (password: snowcone)"
 exec qemu-system-x86_64 "${args[@]}" "${EXTRA[@]}"
