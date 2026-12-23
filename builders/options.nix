@@ -394,6 +394,40 @@ in
             };
           };
         };
+        adguard = mkOption {
+          description = ''
+            AdGuard Home: network-wide ad and tracker blocking DNS server (port 53).
+            Point your router's DHCP DNS setting at this machine to cover every device.
+          '';
+          default = { };
+          type = mkSubmod {
+            enable = mkEnableOption "AdGuard Home";
+            webPort = mkOption {
+              description = "Port for the web UI.";
+              type = types.port;
+              default = 3000;
+            };
+            passwordHash = mkOption {
+              description = ''
+                bcrypt hash of the web UI password; the username is the built-in user.
+                Make one with `mkpasswd -m bcrypt` or `htpasswd -nbB user <password>`. Defaults to 'snowcone'.
+              '';
+              type = types.strMatching "\\$2[aby]?\\$.+";
+              default = "$2b$10$kyLODeljxjl9u8dzFsoYj.SJWHi7iWWd4zzydv6ub5eSwqDRVZOsq";
+            };
+            upstreams = mkOption {
+              description = ''
+                Where allowed queries are forwarded. Plain IPs, DNS-over-HTTPS (https://...)
+                or DNS-over-TLS (tls://...). Defaults to Quad9 and Cloudflare over HTTPS.
+              '';
+              type = types.nonEmptyListOf types.str;
+              default = [
+                "https://dns.quad9.net/dns-query"
+                "https://cloudflare-dns.com/dns-query"
+              ];
+            };
+          };
+        };
         #
         #  WIP! below here
         # 

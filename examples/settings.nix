@@ -75,5 +75,12 @@
       # registryMirrors = [ "https://mirror.gcr.io" ];   # Docker Hub pull-through mirrors
       # insecureRegistries = [ "192.168.1.10:5000" ];     # HTTP / self-signed registries
     };
+    # AdGuard Home (ad-blocking DNS). Point your router's DNS at this machine.
+    adguard = {
+      enable = false;
+      # webPort = 3000;
+      # passwordHash = "$2b$10$..."; # bcrypt, from `mkpasswd -m bcrypt`. Default password: snowcone
+      # upstreams = [ "https://dns.quad9.net/dns-query" "https://cloudflare-dns.com/dns-query" ];
+    };
   };
 }

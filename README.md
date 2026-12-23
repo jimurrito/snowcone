@@ -113,6 +113,10 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `docker.autoPrune.dates` | systemd calendar | `"weekly"` | |
 | `docker.registryMirrors` | list of URLs | `[]` | pull-through mirrors for Docker Hub only |
 | `docker.insecureRegistries` | list of `host:port` | `[]` | registries reachable over HTTP / self-signed TLS |
+| `adguard.enable` | bool | `false` | ad-blocking DNS on `53`, web UI on `webPort`, see below |
+| `adguard.webPort` | port | `3000` | |
+| `adguard.passwordHash` | bcrypt hash | hash of `"snowcone"` | web UI password; the username is `userName` |
+| `adguard.upstreams` | list | Quad9 + Cloudflare (DoH) | where allowed queries go: IPs, `https://` or `tls://` |
 | `downloader.qBittorrent.enable` | bool | `false` | WebUI on `8080`, saves to `storage.downloads.path` |
 | `downloader.qBittorrent.webUIPassword_PBKDF2` | string | hash of `"snowcone"` | WebUI password as a PBKDF2 hash; the username is `userName` |
 | `downloader.qBittorrent.authBypassSubnets` | list of CIDRs | `[]` | subnets that skip the WebUI login; empty = always log in |
@@ -123,7 +127,7 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `downloader.wireGuard.configFile` | path or `null` | `null` | agenix-encrypted wg-quick `.conf` |
 | `downloader.wireGuard.allowedIngress` | list of CIDRs | private ranges | who can reach the WebUI |
 
-Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`.
+Ports: Plex `32400`, Tautulli `8181`, Jellyfin `8096`, qBittorrent `8080`, AdGuard `3000` (+ DNS `53`).
 
 ### NFS
 
@@ -174,6 +178,22 @@ Log in as `userName`. The SMB password is separate from the Linux one: it starts
 Recent Windows (11 24H2 Pro, and Enterprise/Education since Windows 10) blocks guest access by default, so a `guest` share may refuse to open there. Logging in as `userName` always works.
 
 Ports: TCP `139`/`445`, UDP `137`/`138`, and TCP `5357` + UDP `3702` for discovery.
+
+### AdGuard Home
+
+A DNS server that blocks ads and trackers for every device on your network, phones and smart TVs included.
+
+```nix
+apps.adguard.enable = true;
+```
+
+Then, in your router's DHCP settings, set the DNS server to this machine's IP. Devices pick it up the next time they renew their lease (or reconnect to Wi-Fi). The web UI is at `http://snowcone:3000`: log in as `userName`, password `snowcone` until you set `passwordHash`.
+
+```sh
+mkpasswd -m bcrypt   # paste the output into apps.adguard.passwordHash
+```
+
+The login, ports and upstreams come from `settings.nix` and are re-applied on every restart. Blocklists, custom rules, clients and everything else you change in the web UI are kept. Give the machine a fixed IP (a DHCP reservation on the router) so DNS doesn't move out from under your network.
 
 ### VPN
 

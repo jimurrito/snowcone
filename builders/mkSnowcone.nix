@@ -60,6 +60,7 @@ let
       nfs = ../components/filesharing/nfs.nix;
       sandbox = ../components/virt/sandbox-vm.nix;
       docker = ../components/virt/docker.nix;
+      adguard = ../components/apps/adguard.nix;
     }
   );
   #
