@@ -285,9 +285,42 @@ in
           };
         };
         docker = mkOption {
-          description = "docker config";
+          description = "Docker daemon + CLI. The built-in user is added to the docker group.";
+          default = { };
           type = mkSubmod {
             enable = mkEnableOption "docker";
+            autoPrune = mkOption {
+              description = "Scheduled `docker system prune`: stopped containers, unused networks, untagged images and dangling build cache. Volumes and tagged images are kept.";
+              default = { };
+              type = mkSubmod {
+                enable = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = "Prune unused Docker resources on a schedule.";
+                };
+                dates = mkOption {
+                  type = types.str;
+                  default = "weekly";
+                  description = "When to prune, in systemd calendar format.";
+                };
+              };
+            };
+            registryMirrors = mkOption {
+              description = ''
+                Pull-through mirrors for Docker Hub, tried in order before docker.io.
+                Docker only mirrors Docker Hub: images from other registries are pulled from
+                that registry directly, and unqualified names (`nginx`) always mean Docker Hub.
+              '';
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "https://mirror.gcr.io" ];
+            };
+            insecureRegistries = mkOption {
+              description = "Registries (host:port) Docker may reach over plain HTTP or with self-signed TLS, e.g. a LAN mirror.";
+              type = types.listOf types.str;
+              default = [ ];
+              example = [ "192.168.1.10:5000" ];
+            };
           };
         };
       };

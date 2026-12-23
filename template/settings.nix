@@ -57,9 +57,12 @@
     sandbox = {
       enable = false;
     };
-    # Docker config
+    # Docker config (daemon + CLI, user in docker group)
     docker = {
       enable = false;
+      # autoPrune = { enable = true; dates = "weekly"; }; # docker system prune (keeps volumes)
+      # registryMirrors = [ "https://mirror.gcr.io" ];   # Docker Hub pull-through mirrors
+      # insecureRegistries = [ "192.168.1.10:5000" ];     # HTTP / self-signed registries
     };
   };
 }

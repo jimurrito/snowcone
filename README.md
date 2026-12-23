@@ -106,7 +106,11 @@ I'd use `boot` over `switch` on machines other people use, so changes land on th
 | `smb.enable` | bool | `false` | in progress |
 | `nfs.enable` | bool | `false` | in progress |
 | `sandbox.enable` | bool | `false` | planned |
-| `docker.enable` | bool | `false` | planned |
+| `docker.enable` | bool | `false` | Docker daemon + CLI; adds `userName` to the `docker` group (root-equivalent). Nvidia GPUs are exposed via CDI when `gpu = "nvidia"` |
+| `docker.autoPrune.enable` | bool | `true` | scheduled `docker system prune`: removes stopped containers, unused networks, untagged images and build cache; volumes and tagged images are kept |
+| `docker.autoPrune.dates` | systemd calendar | `"weekly"` | |
+| `docker.registryMirrors` | list of URLs | `[]` | pull-through mirrors for Docker Hub only |
+| `docker.insecureRegistries` | list of `host:port` | `[]` | registries reachable over HTTP / self-signed TLS |
 | `downloader.qBittorrent.enable` | bool | `false` | WebUI on `8080`, saves to `storage.downloads.path` |
 | `downloader.qBittorrent.webUIPassword_PBKDF2` | string | hash of `"snowcone"` | WebUI password as a PBKDF2 hash; the username is `userName` |
 | `downloader.qBittorrent.authBypassSubnets` | list of CIDRs | `[]` | subnets that skip the WebUI login; empty = always log in |
@@ -281,6 +285,6 @@ VM files go in `.vm/`. `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `V
 
 ## Todo
 
-- Finish the nginx, SMB, NFS, Docker and sandbox VM components
+- Finish the nginx, SMB, NFS and sandbox VM components
 - Hardware support for aarch64 boards
 - Have the installer commit the generated settings to your repo instead of printing them
