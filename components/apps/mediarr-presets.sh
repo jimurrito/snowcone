@@ -182,19 +182,48 @@ seerr_jellyfin() {
   jar=$(mktemp)
   # shellcheck disable=SC2064 # expand now: $jar is local
   trap "rm -f '$jar'" RETURN
-  # sapi METHOD PATH [curl args...]: Seerr's API with the signed-in session
-  sapi() { curl -fsS -b "$jar" -c "$jar" -X "$1" -H "Content-Type: application/json" "$url/api/v1$2" "${@:3}"; }
-  # The server details only on the first try: once Seerr has Jellyfin (a run that failed
-  # after signing in), it refuses them
-  sapi POST /auth/jellyfin -o /dev/null --data-binary "$(jq -c --argjson mst "$(jq .mediaServerType <<<"$status")" '
-    .jellyfin | {username, password, email: .username, serverType: 2}
-    + (if $mst == 4 then {hostname: "127.0.0.1", port, useSsl: false, urlBase: ""} else {} end)' "$CONF")"
-  # Fetch Jellyfin's libraries, then turn each one on
-  libs=$(sapi POST /settings/jellyfin/library/sync)
-  for id in $(jq -r '.[].id' <<<"$libs"); do
-    sapi PUT "/settings/jellyfin/library/$id" -o /dev/null --data-binary '{"enabled": true}'
+  # sapi METHOD PATH [curl args...]: Seerr's API with the signed-in session. Prints the body;
+  # on an error status, warns with the method, path, status and Seerr's message instead.
+  sapi() {
+    local out code
+    out=$(mktemp)
+    code=$(curl -sS -b "$jar" -c "$jar" -o "$out" -w '%{http_code}' -X "$1" \
+      -H "Content-Type: application/json" "$url/api/v1$2" "${@:3}") || code=000
+    if [[ $code == 2?? ]]; then
+      cat "$out"
+      rm -f "$out"
+      return 0
+    fi
+    warn "seerr: $1 $2 -> HTTP $code $(head -c 300 "$out")"
+    rm -f "$out"
+    return 1
+  }
+  # seerr_setup: sign in with the Jellyfin admin, turn on every library, finish setup
+  seerr_setup() {
+    local mst
+    # The server details only while Seerr has no media server: once it has Jellyfin (a try
+    # that failed after signing in), it refuses them
+    mst=$(curl -fsS "$url/api/v1/settings/public" | jq -e .mediaServerType) || return 1
+    sapi POST /auth/jellyfin --data-binary "$(jq -c --argjson mst "$mst" '
+      .jellyfin | {username, password, email: .username, serverType: 2}
+      + (if $mst == 4 then {hostname: "127.0.0.1", port, useSsl: false, urlBase: ""} else {} end)' "$CONF")" \
+      >/dev/null || return 1
+    # Fetch Jellyfin's libraries, then turn each one on
+    libs=$(sapi POST /settings/jellyfin/library/sync) || return 1
+    for id in $(jq -r '.[].id' <<<"$libs"); do
+      sapi PUT "/settings/jellyfin/library/$id" --data-binary '{"enabled": true}' >/dev/null || return 1
+    done
+    sapi POST /settings/initialize >/dev/null
+  }
+  # Seerr answers /settings/public a few seconds before it can sign anyone in (right after
+  # seerr() restarts it), so give it a minute
+  for try in $(seq 12); do
+    seerr_setup && break
+    ((try < 12)) || return 1
+    log "seerr: not ready to sign in yet, retrying ($try/12)"
+    : >"$jar"
+    sleep 5
   done
-  sapi POST /settings/initialize -o /dev/null
   log "seerr: set up with Jellyfin ($(jq -r '[.[].name] | join(", ")' <<<"$libs")), admin is $(jq -r '.jellyfin.username' "$CONF")"
 }
 
