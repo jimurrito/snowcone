@@ -1,0 +1,159 @@
+# Builds the snowcone live CD installer ISO and publishes it as a release on
+# the GitHub mirror. The tag is also pushed here (see "Push tag").
+#
+# Runs on Jan 1 and Jul 1 (every 6 months), or by hand from the Actions tab.
+#
+# The runner executes jobs directly on a NixOS host (`nixos:host`), so this
+# uses the host's nix. Tools come from `nix shell --inputs-from .`, i.e. the
+# nixpkgs pinned in this repo's flake.lock.
+#
+# Release assets:
+#   snowcone-<tag>.zip      zip -9 (opens natively on Windows)
+#   snowcone-<tag>.tar.gz   tar + gzip -9
+#   SHA256SUMS              checksums of the ISO and both archives
+# The ISO's squashfs is already xz-compressed, so the archives are only ~1%
+# smaller than the ISO itself.
+#
+# Repository settings it reads:
+#   secrets.GH_RELEASE_TOKEN   required; GitHub fine-grained PAT with
+#                              "Contents: read and write" on the GitHub repo.
+#   secrets.RELEASE_TOKEN      optional; Forgejo token with repo write access,
+#                              used instead of the automatic token to push the tag.
+#   vars.GITHUB_REPO           optional; defaults to jimurrito/snowcone.
+
+name: release-livecd
+
+on:
+  schedule:
+    - cron: "0 3 1 1,7 *"
+  workflow_dispatch:
+
+concurrency:
+  group: release-livecd
+  cancel-in-progress: false
+
+env:
+  NIX_CONFIG: |
+    experimental-features = nix-command flakes
+
+jobs:
+  release:
+    runs-on: nixos
+    env:
+      GH_REPO: ${{ vars.GITHUB_REPO || 'jimurrito/snowcone' }}
+      GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Full history: the tag is pushed to GitHub with git, and a shallow
+          # clone can't push a commit GitHub doesn't already have.
+          fetch-depth: 0
+          # Also used to push the release tag back to this repo.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Set up environment
+        run: |
+          # The runner's PATH only holds its hostPackages; nix lives in the
+          # system profile.
+          echo "/run/current-system/sw/bin" >> "$GITHUB_PATH"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::secrets.GH_RELEASE_TOKEN is not set"
+            exit 1
+          fi
+
+      - name: Build live CD ISO
+        run: |
+          set -eu
+          mkdir -p dist
+          # --out-link inside dist so the GC root is removed with the workspace.
+          nix build .#nixosConfigurations.livecd.config.system.build.isoImage \
+            --print-build-logs --out-link dist/result
+          cp -L dist/result/iso/*.iso dist/
+          rm dist/result
+          chmod u+w dist/*.iso
+          ls -l dist
+
+      - name: Pick release tag
+        run: |
+          set -eu
+          base="livecd-$(date -u +%Y.%m.%d)"
+          tag="$base"; n=1
+          # Same-day reruns get .2, .3, ...
+          while git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null ||
+                git ls-remote --exit-code --tags "https://github.com/$GH_REPO.git" "refs/tags/$tag" >/dev/null; do
+            n=$((n + 1)); tag="$base.$n"
+          done
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Release tag: $tag"
+
+      - name: Compress
+        run: |
+          set -eu
+          cd dist
+          iso="snowcone-$TAG.iso"
+          mv ./*.iso "$iso"
+          nix shell --inputs-from .. nixpkgs#zip nixpkgs#gnutar nixpkgs#pigz -c bash -euc '
+            zip -9 "${1%.iso}.zip" "$1"
+            tar -cf - "$1" | pigz -9 > "${1%.iso}.tar.gz"
+          ' _ "$iso"
+          sha256sum "$iso" "snowcone-$TAG.zip" "snowcone-$TAG.tar.gz" > SHA256SUMS
+          rm "$iso"
+          ls -l
+          cat SHA256SUMS
+
+      - name: Write release notes
+        run: |
+          set -eu
+          {
+            echo "Snowcone live CD installer, built from \`${SHA}\`."
+            echo
+            echo "Boot it in **UEFI mode**; the installer starts on tty1 (\`snowcone-install\` restarts it)."
+            echo
+            echo "- **Windows:** download the \`.zip\`, right-click → Extract All, then write the \`.iso\` to a USB stick with Rufus (DD image mode) or balenaEtcher."
+            echo "- **Linux/macOS:** download the \`.tar.gz\`, \`tar -xzf\` it, then \`dd\` the \`.iso\` to a USB stick."
+            echo
+            echo "Checksums:"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > dist/NOTES.md
+
+      - name: Push tag
+        run: |
+          set -eu
+          # Forgejo first: the push mirror runs `git push --mirror`, which
+          # deletes any GitHub tag Forgejo doesn't have, so the tag must live
+          # here too or the GitHub release loses it on the next sync.
+          git push origin "$SHA:refs/tags/$TAG"
+          # Then GitHub directly, so the commit exists there even if the
+          # mirror hasn't synced yet. The mirror later pushes the same tag at
+          # the same commit, so the two never conflict.
+          git -c "http.https://github.com/.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            push "https://github.com/$GH_REPO.git" "$SHA:refs/tags/$TAG"
+
+      - name: Publish GitHub release
+        run: |
+          set -eu
+          cd dist
+          nix shell --inputs-from .. nixpkgs#curl nixpkgs#jq -c bash -euc '
+            body="$(jq -n --arg tag "$TAG" --rawfile notes NOTES.md \
+              "{tag_name: \$tag, name: \$tag, body: \$notes}")"
+            id="$(curl -fsS -X POST "https://api.github.com/repos/$GH_REPO/releases" \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              -d "$body" | jq -r .id)"
+            echo "GitHub release id: $id"
+            for f in "snowcone-$TAG.zip" "snowcone-$TAG.tar.gz" SHA256SUMS; do
+              echo "Uploading $f"
+              # -T streams the file; --data-binary would load 1.5 GB into memory.
+              curl -fsS -o /dev/null -X POST -T "$f" \
+                "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f" \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Content-Type: application/octet-stream"
+            done
+          '
+
+      - name: Clean up
+        if: always()
+        run: rm -rf dist
