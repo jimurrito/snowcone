@@ -21,15 +21,21 @@ Snowcone turns that into a full system: GPU drivers (via [nixos-hardware](https:
 
 Still a work in progress. Targets NixOS 26.11 on x86_64; aarch64 is experimental.
 
+Website, with a step-by-step setup guide and FAQ: <https://jimurrito.github.io/snowcone/>. Installer ISOs are on the [releases page](https://github.com/jimurrito/snowcone/releases/latest).
+
 ## Setting up a machine
 
 ### From the live CD
 
-Build the ISO and boot it on the target machine. It has to boot in UEFI mode.
+Download the ISO from the [latest release](https://github.com/jimurrito/snowcone/releases/latest), write it to a USB stick, and boot it on the target machine. It has to boot in UEFI mode. Each release has the ISO as a `.zip` (Windows: Extract All, then write it with Rufus in DD image mode or balenaEtcher) and as a `.tar.gz` (Linux/macOS: `tar -xzf`, then `dd`), plus `SHA256SUMS`. New ISOs are built on Jan 1 and Jul 1. The ISO is only the installer: the system it installs comes from your repo, so an older ISO still installs whatever snowcone version your `flake.lock` pins.
+
+Or build it yourself:
 
 ```sh
 nix build .#nixosConfigurations.livecd.config.system.build.isoImage
 ```
+
+If the installer can't get online, it offers `nmtui` to set up Wi-Fi or a static IP. For a private config repo, choose "Add a GitHub access token" when the fetch fails; the token is used for that install only and never saved.
 
 The installer starts on tty1 (run `snowcone-install` to restart it). It asks for your `repo#host`, shows that host's settings, then has you pick disks:
 
@@ -464,6 +470,10 @@ installer/    the live CD module and snowcone-install
 scripts/      gen-hostid.sh, test-installer-vm.sh
 examples/     settings for the test builds
 template/     nix flake init starter
+secrets/      agenix recipients for this repo's own test builds (example only)
+assets/       banner
+docs/         the GitHub Pages site (plain HTML, no build step)
+.forgejo/     CI: release-livecd.yaml builds the ISO and publishes it to GitHub releases
 ```
 
 ## Development
@@ -505,6 +515,14 @@ VM_DATA_DISKS=4 VM_DATA_SIZE=8G scripts/test-installer-vm.sh --wipe   # enough d
 ```
 
 VM files go in `.vm/`. `VM_MEM`, `VM_CPUS`, `VM_SYS_SIZE`, `VM_DATA_SIZE` and `VM_DISPLAY` do what they say. SSH is forwarded to port 2222 (`ssh -p 2222 root@localhost`, password `snowcone`). Anything after `--` goes straight to QEMU.
+
+### Releases
+
+[`.forgejo/workflows/release-livecd.yaml`](.forgejo/workflows/release-livecd.yaml) builds the live CD on Jan 1 and Jul 1, or when run by hand from the Actions tab. It tags the commit `livecd-YYYY.MM.DD` (`.2`, `.3`, … for reruns on the same day), pushes the tag to Forgejo and GitHub, and publishes a GitHub release with `snowcone-<tag>.zip`, `snowcone-<tag>.tar.gz` and `SHA256SUMS`. It needs the `GH_RELEASE_TOKEN` secret (a fine-grained GitHub PAT with "Contents: read and write"). `RELEASE_TOKEN` and `vars.GITHUB_REPO` are optional. The workflow's header has the details.
+
+### Website
+
+[`docs/`](docs/) is the GitHub Pages site, served from `main` → `/docs`. It's plain HTML and CSS: edit the files and push. `docs/release.js` reads the newest `livecd-*` release from the GitHub API to link its files directly. Without it, the links fall back to `releases/latest`. `docs/banner.svg` is a copy of `assets/banner.svg`, since Pages only serves files inside `docs/`. Keep the site's install guide and FAQ in step with this README.
 
 ## Todo
 

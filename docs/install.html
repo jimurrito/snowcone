@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install · snowcone</title>
+  <meta name="description" content="How to set up a snowcone media server from the live CD installer or by hand.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="inner">
+      <a class="brand" href="./">snow<span>cone</span></a>
+      <nav>
+        <a href="./">Home</a>
+        <a href="install.html" aria-current="page">Install</a>
+        <a href="faq.html">FAQ</a>
+        <a href="https://github.com/jimurrito/snowcone">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose">
+    <h1>Setting up a machine</h1>
+    <p class="lede">
+      You need a GitHub repo holding the machine's settings, and the machine itself. The live CD
+      installer does the rest: partitioning, data disks, secrets and the first build.
+    </p>
+
+    <nav class="toc" aria-label="On this page">
+      <ol>
+        <li><a href="#requirements">What you need</a></li>
+        <li><a href="#config">Make a config repo</a></li>
+        <li><a href="#download">Download the live CD</a></li>
+        <li><a href="#usb">Write it to a USB stick</a></li>
+        <li><a href="#installer">Run the installer</a></li>
+        <li><a href="#after">After the first boot</a></li>
+        <li><a href="#updates">Updating</a></li>
+        <li><a href="#by-hand">Installing without the live CD</a></li>
+      </ol>
+    </nav>
+
+    <h2 id="requirements">1. What you need</h2>
+    <ul>
+      <li>An x86_64 machine that can boot in <strong>UEFI mode</strong> (not legacy/CSM BIOS).</li>
+      <li>A disk you're happy to wipe for the system. Media can live on it, or on separate data disks.</li>
+      <li>A network connection, so the installer can fetch your config. Wired is easiest; Wi-Fi works too (the installer offers to set it up if it can't get online).</li>
+      <li>A USB stick of 2 GB or more.</li>
+      <li>A computer with <a href="https://nixos.org/download/">Nix</a> installed, to create the config repo (one command), and a GitHub account to host it.</li>
+    </ul>
+
+    <h2 id="config">2. Make a config repo</h2>
+    <p>Start from the template:</p>
+    <pre><code>mkdir snowcone-host &amp;&amp; cd snowcone-host
+nix flake init -t github:jimurrito/snowcone</code></pre>
+    <p>That gives you three files:</p>
+    <table>
+      <tr><th>File</th><th>What it is</th></tr>
+      <tr><td><code>flake.nix</code></td><td>Pulls in snowcone and builds <code>nixosConfigurations.snowcone</code>. You shouldn't need to touch it.</td></tr>
+      <tr><td><code>settings.nix</code></td><td>This machine's settings. Every option is listed, most commented out.</td></tr>
+      <tr><td><code>hardware.nix</code></td><td>Disks and kernel modules. Leave it as-is; the installer prints what to add here.</td></tr>
+    </table>
+    <p>
+      Edit <code>settings.nix</code>. At minimum set <code>hostName</code>, <code>gpu</code>
+      (<code>nvidia</code>, <code>amd</code>, <code>intel</code> or <code>none</code>),
+      <code>timeZone</code>, and <code>apps.mediaApp</code>. Turn on whatever else you want under
+      <code>apps</code>; every option is documented in the
+      <a href="https://github.com/jimurrito/snowcone#settings">settings reference</a>.
+    </p>
+    <p>Commit and push it to GitHub. A private repo works; the installer will ask for an access token.</p>
+    <pre><code>git init &amp;&amp; git add . &amp;&amp; git commit -m "my snowcone"
+git remote add origin git@github.com:you/snowcone-host.git
+git push -u origin main</code></pre>
+    <div class="callout info">
+      <p>Running more than one machine? Keep them all in one repo with a folder per host. See <a href="https://github.com/jimurrito/snowcone#running-several-machines">Running several machines</a>.</p>
+    </div>
+
+    <h2 id="download">3. Download the live CD</h2>
+    <p>
+      The installer ISO is built every six months and published on the
+      <a href="https://github.com/jimurrito/snowcone/releases">GitHub releases page</a>.
+      Grab whichever archive suits your computer; they hold the same ISO.
+    </p>
+    <p class="release-note" data-release-note></p>
+    <div class="downloads">
+      <div class="card">
+        <h3>Windows</h3>
+        <p><a class="file" data-asset="zip" href="https://github.com/jimurrito/snowcone/releases/latest">.zip from the latest release</a> <span data-size></span></p>
+      </div>
+      <div class="card">
+        <h3>Linux / macOS</h3>
+        <p><a class="file" data-asset="tar.gz" href="https://github.com/jimurrito/snowcone/releases/latest">.tar.gz from the latest release</a> <span data-size></span></p>
+      </div>
+      <div class="card">
+        <h3>Checksums</h3>
+        <p><a class="file" data-asset="SHA256SUMS" href="https://github.com/jimurrito/snowcone/releases/latest">SHA256SUMS</a></p>
+      </div>
+    </div>
+    <p>Check the download against <code>SHA256SUMS</code> before you use it:</p>
+    <pre><code># Linux / macOS (macOS: shasum -a 256)
+sha256sum snowcone-livecd-*.tar.gz
+
+# Windows (PowerShell)
+Get-FileHash snowcone-livecd-*.zip</code></pre>
+    <p>
+      Or build the newest one yourself from a checkout of the repo:
+      <code>nix build .#nixosConfigurations.livecd.config.system.build.isoImage</code>
+    </p>
+
+    <h2 id="usb">4. Write it to a USB stick</h2>
+    <p>This erases the USB stick.</p>
+    <h3>Windows</h3>
+    <p>
+      Right-click the <code>.zip</code> → <strong>Extract All</strong>. Then write the
+      <code>.iso</code> with <a href="https://rufus.ie/">Rufus</a> (choose <strong>DD image mode</strong>
+      when asked) or <a href="https://etcher.balena.io/">balenaEtcher</a>.
+    </p>
+    <h3>Linux / macOS</h3>
+    <pre><code>tar -xzf snowcone-livecd-*.tar.gz
+# find your USB stick with lsblk (Linux) or diskutil list (macOS); double-check it!
+sudo dd if=snowcone-livecd-*.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></pre>
+
+    <h2 id="installer">5. Run the installer</h2>
+    <p>
+      Boot the machine from the USB stick in UEFI mode. The installer starts on its own on the
+      first console. If you quit it, <code>snowcone-install</code> brings it back.
+    </p>
+    <ol class="steps">
+      <li>
+        <strong>Tell it where your config lives</strong>
+        Enter <code>repo#host</code>, e.g. <code>github:you/snowcone-host#snowcone</code> (with the
+        template, the host is always <code>snowcone</code>). It fetches the repo and shows that host's
+        settings so you can check them. For a private repo, choose "Add a GitHub access token" and
+        paste a token with read access; it's used for this install only and never saved.
+      </li>
+      <li>
+        <strong>Pick the system disk</strong>
+        This disk is wiped and partitioned with the labels the config expects
+        (<code>boot</code>, <code>swap</code>, <code>nixos</code>).
+      </li>
+      <li>
+        <strong>Pick data disks (optional)</strong>
+        Each new data disk can be btrfs or xfs (single disk), btrfs raid1, a ZFS mirror or
+        raidz1/raidz2, or an existing disk kept as-is (NTFS and exFAT work too). Give each a role:
+        media library, download cache, or something else like backups.
+      </li>
+      <li>
+        <strong>Secrets (only if you use agenix)</strong>
+        The installer can create the machine's SSH key and shows the public key as text and as a
+        QR code. Add it to that host's recipients in <code>secrets.nix</code>, run
+        <code>agenix -r</code>, and push. Choose "Check again" until every secret decrypts.
+      </li>
+      <li>
+        <strong>Type <code>ERASE</code></strong>
+        Nothing is written until you type <code>ERASE</code> on the summary screen. The install
+        then builds your system and you reboot into it.
+      </li>
+    </ol>
+    <div class="callout">
+      <p><strong>Copy the generated settings into your repo.</strong> When data disks are set up, the installer prints <code>settings.nix</code> lines (<code>system.storage.*</code>) and a <code>hardware.nix</code> snippet, and saves both to <code>/etc/snowcone/</code> on the new system. Paste them into your repo and push, or the disks won't be mounted after the next upgrade.</p>
+    </div>
+    <h3>Installing over SSH</h3>
+    <p>
+      The welcome screen shows the machine's IP. From another computer:
+      <code>ssh root@&lt;ip&gt;</code>, password <code>snowcone</code>, then run
+      <code>snowcone-install</code>. Anyone on your network can log in the same way while the live CD
+      is running, so only boot it on a network you trust.
+    </p>
+    <h3>Trying it first</h3>
+    <p><code>snowcone-install --dry-run</code> walks through every step without touching any disk.</p>
+
+    <h2 id="after">6. After the first boot</h2>
+    <ul>
+      <li>
+        <strong>Change the password.</strong> Log in as <code>user</code> (or your <code>userName</code>)
+        with password <code>snowcone</code> (or your <code>userPwd</code>) and run <code>passwd</code>.
+        Better still, set <code>ssh.authorizedKeys</code>, which turns off SSH password logins.
+      </li>
+      <li>
+        <strong>Open your apps.</strong> Jellyfin is at <code>http://&lt;server&gt;:8096</code> and is
+        already set up: log in with your <code>userName</code> and <code>jellyfinPassword</code>
+        (default <code>snowcone</code>), then change the password in Jellyfin.
+      </li>
+      <li>
+        <strong>Plex needs one manual step.</strong> Open <code>http://&lt;server&gt;:32400/web</code>,
+        sign in with your Plex account to claim the server, and add libraries for
+        <code>/nas/movies</code> and <code>/nas/tv</code>. If you use Seerr with Plex, see
+        <a href="https://github.com/jimurrito/snowcone#plex-and-seerr-manual-setup">Plex and Seerr</a>.
+      </li>
+      <li>
+        <strong>The *arrs</strong> (if <code>apps.trackers</code> is on) are already linked together.
+        Log in with <code>userName</code> / <code>trackersPassword</code> and change it in each app.
+      </li>
+    </ul>
+    <table>
+      <tr><th>App</th><th>Port</th></tr>
+      <tr><td>Jellyfin</td><td><code>8096</code></td></tr>
+      <tr><td>Plex / Tautulli</td><td><code>32400</code> / <code>8181</code></td></tr>
+      <tr><td>Sonarr / Radarr / Lidarr</td><td><code>8989</code> / <code>7878</code> / <code>8686</code></td></tr>
+      <tr><td>Prowlarr / Seerr</td><td><code>9696</code> / <code>5055</code></td></tr>
+      <tr><td>qBittorrent</td><td><code>8080</code></td></tr>
+      <tr><td>AdGuard Home</td><td><code>3000</code> (DNS on <code>53</code>)</td></tr>
+    </table>
+    <p>With <code>apps.nginx</code> on, each app also gets its own name, like <code>jellyfin.home.example.com</code>.</p>
+
+    <h2 id="updates">7. Updating</h2>
+    <p>
+      Snowcone updates come in through your repo's <code>flake.lock</code>. To pick up a new version,
+      bump the lock and push:
+    </p>
+    <pre><code>nix flake update snowcone
+git commit -am "update snowcone" &amp;&amp; git push</code></pre>
+    <p>Then, on the machine:</p>
+    <ul>
+      <li><code>nixos-stage</code> builds the new system and boots into it on the next reboot.</li>
+      <li><code>nixos-refresh</code> builds it and switches to it now.</li>
+    </ul>
+    <p>
+      Or let the machine do it: set <code>autoUpgrade = { enable = true; repo = "github:you/snowcone-host#snowcone"; };</code>
+      for a daily rebuild, and <code>autoUpgrade.autoReboot = true</code> to reboot into upgrades
+      between 01:00 and 05:00.
+    </p>
+
+    <h2 id="by-hand">8. Installing without the live CD</h2>
+    <p>
+      On a machine that already runs NixOS, make the config repo as above, paste
+      <code>nixos-generate-config --show-hardware-config</code> into <code>hardware.nix</code>, then:
+    </p>
+    <pre><code>sudo nixos-rebuild boot --flake .#snowcone</code></pre>
+    <p>
+      Using agenix secrets? Create the machine key yourself; see
+      <a href="https://github.com/jimurrito/snowcone#secrets">Secrets</a>.
+    </p>
+  </main>
+
+  <footer>
+    <a href="https://github.com/jimurrito/snowcone">Source</a> ·
+    <a href="https://github.com/jimurrito/snowcone/releases">Releases</a> ·
+    <a href="faq.html">FAQ</a>
+  </footer>
+
+  <script src="release.js"></script>
+</body>
+</html>

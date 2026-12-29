@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>snowcone: NixOS media servers for the whole family</title>
+  <meta name="description" content="A NixOS config for low-maintenance home media servers. Plex or Jellyfin, the *arr stack, VPN'd torrents, file shares and auto-upgrades from one small settings file.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="inner">
+      <a class="brand" href="./">snow<span>cone</span></a>
+      <nav>
+        <a href="./" aria-current="page">Home</a>
+        <a href="install.html">Install</a>
+        <a href="faq.html">FAQ</a>
+        <a href="https://github.com/jimurrito/snowcone">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <img src="banner.svg" alt="snowcone: NixOS media servers for the whole family" width="1200" height="400">
+      <p class="tagline">
+        A NixOS config for low-maintenance home media servers. Each machine is one small
+        <code>settings.nix</code>; snowcone turns it into a full system and keeps it updated.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/jimurrito/snowcone/releases/latest">Download the installer ISO</a>
+        <a class="btn" href="install.html">Setup guide</a>
+      </div>
+      <p class="release-note" data-release-note></p>
+    </section>
+
+    <h2>One file per machine</h2>
+    <pre><code>{
+  system = {
+    hostName = "living-room";
+    gpu = "intel";
+    timeZone = "America/Chicago";
+  };
+  apps.mediaApp = "jellyfin";
+}</code></pre>
+    <p>
+      That's a complete machine: GPU drivers, Jellyfin with its libraries already created, storage
+      mounts and SSH. Settings are checked against a schema, so a typo fails the build instead of
+      quietly doing the wrong thing.
+    </p>
+
+    <h2>What's in the box</h2>
+    <div class="cards">
+      <div class="card">
+        <h3>Plex and/or Jellyfin</h3>
+        <p>Jellyfin is set up for you at first boot: admin account, Movies, Shows and Music libraries. Plex comes with Tautulli.</p>
+      </div>
+      <div class="card">
+        <h3>The *arr stack</h3>
+        <p>Sonarr, Radarr, Lidarr, Prowlarr, Seerr and FlareSolverr, already wired to each other and to your download client.</p>
+      </div>
+      <div class="card">
+        <h3>Torrents behind a VPN</h3>
+        <p>qBittorrent runs in its own network namespace. If the WireGuard tunnel drops, it has no internet, never your real IP.</p>
+      </div>
+      <div class="card">
+        <h3>A name for every app</h3>
+        <p>nginx gives each app its own address (<code>jellyfin.home.example.com</code>) with Let's Encrypt certificates. LAN-only unless you say otherwise.</p>
+      </div>
+      <div class="card">
+        <h3>File sharing &amp; ad blocking</h3>
+        <p>SMB shares that show up in Windows Explorer, NFS for Linux boxes, and AdGuard Home for the whole network.</p>
+      </div>
+      <div class="card">
+        <h3>Updates you don't think about</h3>
+        <p>Optional daily auto-upgrades from your own repo, with reboots kept to the middle of the night. Roll back by reverting a commit.</p>
+      </div>
+    </div>
+
+    <h2>Get started</h2>
+    <ol class="steps">
+      <li>
+        <strong>Make a config repo</strong>
+        Run <code>nix flake init -t github:jimurrito/snowcone</code>, edit <code>settings.nix</code>, and push it to GitHub.
+      </li>
+      <li>
+        <strong>Boot the live CD</strong>
+        Write the <a href="https://github.com/jimurrito/snowcone/releases/latest">latest ISO</a> to a USB stick and boot the target machine in UEFI mode.
+      </li>
+      <li>
+        <strong>Answer a few questions</strong>
+        Point the installer at <code>github:you/your-repo#host</code>, pick a system disk and data disks, type <code>ERASE</code>, and reboot.
+      </li>
+    </ol>
+    <p><a href="install.html">Read the full setup guide →</a></p>
+
+    <div class="callout info">
+      <p>Snowcone is a work in progress. It targets NixOS 26.11 on x86_64; aarch64 is experimental.</p>
+    </div>
+  </main>
+
+  <footer>
+    <a href="https://github.com/jimurrito/snowcone">Source</a> ·
+    <a href="https://github.com/jimurrito/snowcone/releases">Releases</a> ·
+    <a href="https://github.com/jimurrito/snowcone#settings">Full settings reference</a>
+  </footer>
+
+  <script src="release.js"></script>
+</body>
+</html>

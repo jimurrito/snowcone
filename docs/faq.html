@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAQ · snowcone</title>
+  <meta name="description" content="Frequently asked questions about snowcone, a NixOS config for home media servers.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="inner">
+      <a class="brand" href="./">snow<span>cone</span></a>
+      <nav>
+        <a href="./">Home</a>
+        <a href="install.html">Install</a>
+        <a href="faq.html" aria-current="page">FAQ</a>
+        <a href="https://github.com/jimurrito/snowcone">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose faq">
+    <h1>FAQ</h1>
+
+    <h2>Getting started</h2>
+
+    <details id="what-hardware">
+      <summary>What hardware does it run on?</summary>
+      <p>
+        Any x86_64 machine that boots in UEFI mode: an old desktop, a mini PC, a VM. Set
+        <code>gpu</code> to <code>intel</code>, <code>amd</code> or <code>nvidia</code> for hardware
+        transcoding in Plex and Jellyfin. aarch64 (e.g. Raspberry Pi) is experimental.
+      </p>
+    </details>
+
+    <details id="know-nix">
+      <summary>Do I need to know Nix or NixOS?</summary>
+      <p>
+        Not much. Day to day you only edit <code>settings.nix</code>, which is a list of
+        <code>name = value;</code> lines, and the template has every option in it with comments.
+        Settings are checked against a schema, so a typo gives you an error at build time instead of a
+        broken server. You'll need Nix installed on one computer to create the repo with
+        <code>nix flake init</code>.
+      </p>
+    </details>
+
+    <details id="why-repo">
+      <summary>Why does my config have to live in a GitHub repo?</summary>
+      <p>
+        The repo is the machine's source of truth. The installer builds from it, auto-upgrades pull
+        from it, and if a disk dies you can reinstall the exact same system from it. Rolling back a bad
+        change is reverting a commit. A private repo works fine; the installer asks for a token and
+        doesn't save it.
+      </p>
+    </details>
+
+    <details id="find-iso">
+      <summary>Where do I get the installer ISO?</summary>
+      <p>
+        From the <a href="https://github.com/jimurrito/snowcone/releases/latest">latest release</a> on
+        GitHub: a <code>.zip</code> for Windows and a <code>.tar.gz</code> for Linux/macOS, both holding the
+        same ISO, plus <code>SHA256SUMS</code>. New builds come out every January and July. You can also
+        build it yourself with
+        <code>nix build .#nixosConfigurations.livecd.config.system.build.isoImage</code>.
+      </p>
+    </details>
+
+    <details id="old-iso">
+      <summary>Does an older ISO install an older snowcone?</summary>
+      <p>
+        No. The ISO is only the installer. The system it installs is built from your repo, using
+        whichever snowcone version your <code>flake.lock</code> pins.
+      </p>
+    </details>
+
+    <details id="wont-boot">
+      <summary>The USB stick won't boot.</summary>
+      <p>
+        Snowcone needs UEFI. In the firmware setup, turn off legacy/CSM boot and pick the USB stick's
+        UEFI entry. On Windows, write the ISO with Rufus in <strong>DD image mode</strong>, not ISO mode.
+      </p>
+    </details>
+
+    <h2>Disks and storage</h2>
+
+    <details id="wipe">
+      <summary>Which disks will the installer erase?</summary>
+      <p>
+        Only the system disk you pick, and any data disks you choose to format. Disks you mark "keep
+        as-is" are left alone. Nothing is written until you type <code>ERASE</code> on the summary
+        screen, which lists every disk that will be wiped. Use <code>snowcone-install --dry-run</code>
+        to rehearse.
+      </p>
+    </details>
+
+    <details id="existing-disk">
+      <summary>Can I bring a disk that already has my movies on it?</summary>
+      <p>
+        Yes. Keep it as-is in the installer; ext4, NTFS and exFAT disks all mount. NTFS and exFAT are
+        best for moving data in rather than living on long-term: Linux can't properly repair them
+        after a crash. If an NTFS disk only mounts read-only, Windows was hibernated or had Fast
+        Startup on. Shut Windows down fully, or run <code>sudo ntfsfix /dev/sdX1</code>.
+      </p>
+    </details>
+
+    <details id="which-fs">
+      <summary>Which filesystem should I pick?</summary>
+      <p>
+        btrfs or ZFS for the media library (a mirror or raidz if you have several disks). xfs for a
+        separate torrent download cache. A single disk with btrfs is a fine start.
+      </p>
+    </details>
+
+    <details id="disk-dies">
+      <summary>What happens if a data disk dies?</summary>
+      <p>
+        The machine still boots: data disks are mounted <code>nofail</code>. Plex, Jellyfin, the *arrs
+        and qBittorrent wait for their storage, so they won't start and fill up the system disk by
+        writing into an empty folder.
+      </p>
+    </details>
+
+    <details id="disks-gone">
+      <summary>My data disks disappeared after an upgrade.</summary>
+      <p>
+        The installer printed some <code>settings.nix</code> and <code>hardware.nix</code> lines for
+        them and saved them to <code>/etc/snowcone/</code>. Those need to go into your repo; the next
+        build from the repo didn't have them. Paste them in, push, and run <code>nixos-refresh</code>.
+      </p>
+    </details>
+
+    <h2>Apps</h2>
+
+    <details id="plex-or-jellyfin">
+      <summary>Plex or Jellyfin?</summary>
+      <p>
+        Either, or both (<code>mediaApp = "both"</code>). Jellyfin is free, keeps accounts on your
+        server, and snowcone sets it up completely on first boot. Plex has polished apps on more
+        devices, but needs a plex.tv account, so claiming the server is a manual step in your browser.
+      </p>
+    </details>
+
+    <details id="passwords">
+      <summary>What are the default passwords?</summary>
+      <p>
+        <code>snowcone</code> everywhere: the system user, Jellyfin, the *arrs, qBittorrent and
+        AdGuard. The username is your <code>userName</code> (default <code>user</code>). Change them
+        after the first boot: <code>passwd</code> for the system user, and in each app's own settings.
+        Changes made in the apps stick; snowcone only sets the first password.
+      </p>
+      <p>
+        Passwords in <code>settings.nix</code> end up readable in the Nix store, so treat them as
+        first-boot passwords only.
+      </p>
+    </details>
+
+    <details id="redo-setup">
+      <summary>I deleted a library / download client. How do I get it back?</summary>
+      <p>
+        Snowcone only adds what's missing and never changes what you've edited. Restart the service
+        that set it up and it will be added again: <code>systemctl restart jellyfin-presets</code> or
+        <code>systemctl restart mediarr-presets</code>.
+      </p>
+    </details>
+
+    <details id="vpn">
+      <summary>Does the VPN cover the whole server?</summary>
+      <p>
+        No, only qBittorrent. It runs in its own network namespace whose only way out is the
+        WireGuard tunnel, so if the tunnel drops it has no internet rather than leaking your real IP.
+        Plex, Jellyfin, SSH and upgrades go out normally. Use a WireGuard config from your VPN
+        provider, encrypted with agenix.
+      </p>
+    </details>
+
+    <details id="internet">
+      <summary>Can I watch from outside my house?</summary>
+      <p>
+        Everything is LAN-only by default. With <code>apps.nginx</code> on, list a site in
+        <code>externalEndpoints</code> (e.g. <code>jellyfin.home.example.com</code>), forward ports 80
+        and 443 on your router, and give it a public DNS record. Only expose apps that have their own
+        login (Jellyfin, Plex, Seerr). Exposed sites get rate-limited logins, security headers and
+        fail2ban. Plex also has its own remote access through plex.tv. Safest of all is a VPN like
+        WireGuard or Tailscale into your home.
+      </p>
+    </details>
+
+    <details id="ad-blocking">
+      <summary>How do I use the ad blocker?</summary>
+      <p>
+        Turn on <code>apps.adguard.enable</code>, give the server a fixed IP (a DHCP reservation on your
+        router), and set it as the DNS server in your router's DHCP settings. Every device on the
+        network picks it up on its next reconnect.
+      </p>
+    </details>
+
+    <details id="docker">
+      <summary>Can I run other things on it?</summary>
+      <p>
+        Yes. <code>apps.docker.enable</code> gives you Docker (with Nvidia GPUs available to containers
+        when <code>gpu = "nvidia"</code>), and <code>apps.nginx.sites</code> can proxy anything, e.g.
+        <code>homeassistant = "http://127.0.0.1:8123";</code>. Since snowcone is plain NixOS, you can
+        also add your own NixOS modules.
+      </p>
+    </details>
+
+    <h2>Updates and maintenance</h2>
+
+    <details id="update">
+      <summary>How do I update?</summary>
+      <p>
+        Run <code>nix flake update snowcone</code> in your repo and push. Then run
+        <code>nixos-stage</code> on the machine (applies on next reboot) or <code>nixos-refresh</code>
+        (applies now). With <code>autoUpgrade.enable</code>, the machine does this every day by itself.
+      </p>
+    </details>
+
+    <details id="interrupt">
+      <summary>Will an update interrupt a movie?</summary>
+      <p>
+        Run updates by hand with <code>nixos-stage</code>: it builds the new system and only uses it
+        after the next reboot. <code>nixos-refresh</code> switches immediately, which can restart a
+        running app. Daily auto-upgrades switch to the new system in place, and with
+        <code>autoUpgrade.autoReboot</code> they only reboot between 01:00 and 05:00.
+      </p>
+    </details>
+
+    <details id="rollback">
+      <summary>An update broke something. How do I go back?</summary>
+      <p>
+        Pick the previous generation from the boot menu to get running again right away. Then revert
+        the commit in your repo (usually the <code>flake.lock</code> bump) and push, so the next upgrade
+        doesn't bring the problem back.
+      </p>
+    </details>
+
+    <details id="several">
+      <summary>I have more than one server.</summary>
+      <p>
+        Keep them in one repo with a folder per host, and each one pulls its own entry. Updating
+        snowcone everywhere is then a single lockfile bump. See
+        <a href="https://github.com/jimurrito/snowcone#running-several-machines">Running several machines</a>.
+      </p>
+    </details>
+
+    <details id="splash">
+      <summary>How do I get rid of the login splash screen?</summary>
+      <p>
+        <code>touch ~/.hushlogin</code> hides it for your user; <code>system.splash.enable = false</code>
+        turns it off for everyone. <code>snowcone-splash</code> shows it again.
+      </p>
+    </details>
+
+    <hr>
+    <p>
+      Didn't find your answer? Every option is documented in the
+      <a href="https://github.com/jimurrito/snowcone#settings">README</a>, or
+      <a href="https://github.com/jimurrito/snowcone/issues">open an issue</a>.
+    </p>
+  </main>
+
+  <footer>
+    <a href="https://github.com/jimurrito/snowcone">Source</a> ·
+    <a href="https://github.com/jimurrito/snowcone/releases">Releases</a> ·
+    <a href="install.html">Install guide</a>
+  </footer>
+</body>
+</html>
